@@ -1989,6 +1989,7 @@ body.chfull-on{overflow:hidden}
 @media (max-width:700px){#chat.chfull{top:0;bottom:0;width:100vw;border-radius:0;padding:12px 12px 10px}#chat.chfull>h2{font-size:16px;padding-right:110px}#chat .chfull-x{top:10px;right:12px}}
 
 .t.ab{min-width:0}.t.ab tbody tr{cursor:default}.t.ab td:not(:first-child),.t.ab th:not(:first-child){white-space:nowrap}
+.chip.ibs{background:#FFF1E0;border-color:#F2C48D;color:#8A4B00;font-weight:700}.chip.ibsl{background:#FFF8EE;border-color:#F2D7B3;color:#8A5A1F;border-style:dashed}
 
 /* ── дополнения платформы ── */
 [hidden]{display:none!important}
@@ -8689,6 +8690,38 @@ const Adm = (() => {
   // перешла с «Общего» на «Индивидуальный» (27.11): в оплатах GetCourse есть заказ «Переход на тариф „Индивидуальный“»
   const upgOf = (paidUpg, tariff) => paidUpg && tariff === TARIFF_IND ? 'да' : '';
   const upgChip = c => c.upg ? ` <span class="chip upg" title="Перешла с общего тарифа на индивидуальный — в оплатах GetCourse есть «Переход на тариф „Индивидуальный“»">общ.→инд.</span>` : '';
+  // СРК для Ирины (30.11): «диагноз» — отмечен в анкете; «со слов» — написан в свободных полях; «похоже» — по симптомам (умеренно)
+  const IBS_DX = 'Синдром раздражённого кишечника (СРК)', IBS_RX = /(^|[^а-яё])срк([^а-яё]|$)|раздраж[её]нн\S* (толст\S* )?кишк|раздраж[её]нн\S* кишечн/i;
+  const IBS_OTHER = ['Язвенный колит', 'Болезнь Крона', 'Целиакия / непереносимость глютена'];
+  const IBS_PAIN = [['b3q11','боли по ходу кишечника, проходят после газов/стула'], ['b7q5','вздутие с болью, проходит после газов/стула'], ['b3q10','спастическая боль слева на стрессе'], ['b3q12','волнообразная боль слева внизу с запорами']];
+  const IBS_STOOL = [['b8q7','чередование запоров и поносов'], ['b8q3','запор «катышками»'], ['b8q8','неполное опорожнение'], ['b8q4','диарея 3+ раза в день']];
+  function ibsOf(c){
+    if (c._ibs !== undefined) return c._ibs;
+    const q = c.quiz; if (!q) return (c._ibs = null);
+    const raw = q.raw || {}, v = id => +raw[id] || 0, dx = q.diagnoses || [];
+    const txt = [q.free, q.goals, q.meds, q.productsOther].filter(Boolean).join(' · ');
+    const lab = (arr) => arr.filter(([id]) => v(id)).map(([id, t]) => t + ' (' + (SCALE_STD[v(id)] || v(id)).toLowerCase() + ')');
+    const pain = Math.max.apply(null, IBS_PAIN.map(([id]) => v(id))), stool = Math.max.apply(null, IBS_STOOL.map(([id]) => v(id))), stress = v('b10q10');
+    const signs = lab(IBS_PAIN).concat(lab(IBS_STOOL)); if (stress) signs.push('пищеварение хуже на стрессе (' + (stress === 2 ? 'всегда' : 'иногда') + ')');
+    const other = dx.filter(d => IBS_OTHER.includes(d));
+    let k = '';
+    if (dx.includes(IBS_DX)) k = 'dx';
+    else if (IBS_RX.test(txt)) k = 'say';
+    else if (!other.length && pain && stool && ((pain >= 2 && stool >= 2) || (stress && (pain >= 2 || stool >= 2)))) k = 'like';
+    return (c._ibs = k ? { k, signs, txt, other } : null);
+  }
+  const IBS_T = { dx:'СРК: диагноз', say:'СРК: со слов', like:'похоже на СРК' };
+  const ibsChip = c => { const x = ibsOf(c); return x ? ` <span class="chip ${x.k === 'like' ? 'ibsl' : 'ibs'}" title="${esc(IBS_T[x.k] + (x.signs.length ? ' — ' + x.signs.join('; ') : ''))}">${x.k === 'like' ? 'похоже на СРК' : 'СРК'}</span>` : ''; };
+  function ibsCsv(){
+    const list = curFilter(C).filter(c => ibsOf(c)).sort((a, b) => 'dx say like'.indexOf(ibsOf(a).k) - 'dx say like'.indexOf(ibsOf(b).k) || a.name.localeCompare(b.name, 'ru'));
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const head = ['Имя', 'Email', 'СРК', 'Протокол', 'Тариф', 'Куратор', 'Признаки из анкеты', 'Диагнозы в анкете', 'Свободные поля (цели, лекарства, комментарий)', 'Красные флаги'];
+    const lines = [head.map(q).join(';')].concat(list.map(c => { const x = ibsOf(c);
+      return [c.name, c.email, IBS_T[x.k], c.type ? TYPES[c.type].short + (c.assigned ? '' : ' (авто, не назначен)') : '', c.rec ? 'В записи' : c.tariff, (curators().find(u => u.email === c.cur) || {}).name || '',
+        x.signs.join('; '), ((c.quiz && c.quiz.diagnoses) || []).join(', '), x.txt, (c.red || []).join(', ')].map(q).join(';'); }));
+    const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    saveAs(url, 'СРК — клиентки для Ирины.csv'); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
   function build(d){
     const map = {}, evs = {};
     // если email встречается в «Учениках» несколько раз — берём ПЕРВУЮ строку: с ней работает сервер (назначение протокола, вход, прогресс)
@@ -9057,7 +9090,7 @@ const Adm = (() => {
     const q = CF.q.toLowerCase();
     let list = C.filter(c => !q || c.name.toLowerCase().includes(q) || c.email.includes(q));
     const ST = { all: () => true, review: c => ['review','photo'].includes(flowOf(c)), photo: c => flowOf(c) === 'photo', ai: c => flowOf(c) !== 'assigned' && aiOpen(c),
-      ind: c => c.tariff === TARIFF_IND, upg: c => !!c.upg, rec: c => c.rec, edited: c => ovCount(c), closed: c => !c.paidOnly && closedC(c), ext: extC, red: needDoc,
+      ind: c => c.tariff === TARIFF_IND, upg: c => !!c.upg, ibs: c => !!ibsOf(c), rec: c => c.rec, edited: c => ovCount(c), closed: c => !c.paidOnly && closedC(c), ext: extC, red: needDoc,
       idle: c => c.assigned && c.last !== null && c.last >= 5, noform: c => !c.filled, asg: c => c.assigned };
     list = curFilter(list);
     if (CF.type !== 'all') list = list.filter(c => c.filled && c.type === CF.type);
@@ -9073,14 +9106,14 @@ const Adm = (() => {
     const mkOpt = (v, t) => `<option value="${v}" ${CF.mk === v ? 'selected' : ''}>${t} (${v === 'all' ? mkBase.length : mkBase.filter(MK[v]).length})</option>`;
     const mkSel = `<label class="small muted mkf">Отметка куратора: <select id="mkF" class="sel">${mkOpt('all','все')}${mkOpt('none','без отметок — ещё не смотрела')}${mkOpt('noform','инд. без опросника')}${MARKS.map(m => mkOpt(m.k, m.t)).join('')}</select></label>`;
     const seg = (k, v, t) => `<button class="${CF[k] === v ? 'on' : ''}" data-a="cf" data-k="${k}" data-v="${v}">${t}</button>`;
-    return `<div class="head"><div><h1>${CF.st === 'review' ? 'Проверка назначений' : 'Клиенты'}</h1><p class="muted" style="margin:0">Нажмите на строку, чтобы открыть карточку</p></div><span class="row" style="gap:8px;flex-wrap:wrap"><button class="btn ghost" data-a="syncPaid" title="Новые оплаты из листа «Оплатили (GetCourse)», тарифы и распределение индивидуального тарифа по кураторам">Подтянуть оплаты</button><button class="btn ghost" data-a="addOpen">+ Добавить учениц</button></span></div>
+    return `<div class="head"><div><h1>${CF.st === 'review' ? 'Проверка назначений' : 'Клиенты'}</h1><p class="muted" style="margin:0">Нажмите на строку, чтобы открыть карточку</p></div><span class="row" style="gap:8px;flex-wrap:wrap">${CF.st === 'ibs' ? `<button class="btn ghost" data-a="ibsCsv" title="Все с диагнозом СРК и похожие по анкете (с учётом фильтра по куратору)">Скачать список СРК (CSV)</button>` : ''}<button class="btn ghost" data-a="syncPaid" title="Новые оплаты из листа «Оплатили (GetCourse)», тарифы и распределение индивидуального тарифа по кураторам">Подтянуть оплаты</button><button class="btn ghost" data-a="addOpen">+ Добавить учениц</button></span></div>
     <div class="tools"><input class="inp" id="cq" placeholder="Имя или email" value="${esc(CF.q)}" style="flex:1 1 220px">
-      <span class="seg">${segN('all','Все')}${segN('review','Ждут проверки')}${segN('photo','Нет фото языка')}${segN('ai','Расхождение с ИИ')}${segN('ind','Индивидуальный')}${segN('upg','Перешли на индивидуальный')}${segN('rec','В записи')}${segN('edited','С правками')}${segN('closed','Доступ закрыт')}${segN('ext','Продлили')}${segN('red','Нужен врач')}${segN('idle','Давно не заходят')}${segN('noform','Без анкеты')}${segN('asg','Назначен протокол')}</span>
+      <span class="seg">${segN('all','Все')}${segN('review','Ждут проверки')}${segN('photo','Нет фото языка')}${segN('ai','Расхождение с ИИ')}${segN('ind','Индивидуальный')}${segN('upg','Перешли на индивидуальный')}${segN('ibs','СРК')}${segN('rec','В записи')}${segN('edited','С правками')}${segN('closed','Доступ закрыт')}${segN('ext','Продлили')}${segN('red','Нужен врач')}${segN('idle','Давно не заходят')}${segN('noform','Без анкеты')}${segN('asg','Назначен протокол')}</span>
       <span class="seg">${seg('type','all','Все типы')}${Object.keys(TYPES).map(k => seg('type', k, TYPES[k].short)).join('')}</span>
       ${curSeg()}${mkSel}</div>
     <div class="tw"><table class="t"><thead><tr><th>Клиент</th><th>Куратор</th><th><button class="thsort ${/^st/.test(CF.sort) ? 'on' : ''}" data-a="stsort" data-v="st" title="Сортировка: сначала те, кого нужно забрать в работу → в обратном порядке → по последнему входу">Статус <span>${CF.sort === 'st' ? '↓' : CF.sort === 'st-' ? '↑' : '⇅'}</span></button></th><th><button class="thsort ${/^wt/.test(CF.sort) ? 'on' : ''}" data-a="stsort" data-v="wt" title="Сколько ждёт назначения протокола с момента сдачи анкеты: сначала те, кто ждёт дольше → в обратном порядке → без сортировки">Ждёт назначения <span>${CF.sort === 'wt' ? '↓' : CF.sort === 'wt-' ? '↑' : '⇅'}</span></button></th><th><button class="thsort ${/^mk/.test(CF.sort) ? 'on' : ''}" data-a="stsort" data-v="mk" title="Сортировка по отметкам: одинаковые отметки рядом, без отметок — в конце → в обратном порядке (без отметок — сверху) → по последнему входу">Отметки <span>${CF.sort === 'mk' ? '↓' : CF.sort === 'mk-' ? '↑' : '⇅'}</span></button></th><th>Тип</th><th>Уроки</th><th>Трекер, тек. неделя</th><th>Последний вход</th><th>Правки</th></tr></thead><tbody>
     ${list.map(c => { const lp = lessonPct(c), wt = c.assigned ? weekTrack(c, curWeekC(c)) : null;
-      return `<tr data-a="open" data-id="${esc(c.email)}" tabindex="0"><td><b>${esc(c.name)}${c.tariff === TARIFF_IND ? ` <span class="chip m">инд.</span>` : ''}${upgChip(c)}${c.early ? ` <span class="chip m" title="Админ открыл часть уроков или меню раньше срока">досрочно</span>` : ''}${c.rec ? ` <span class="chip rec" title="Купили запись: программа по расписанию потока, без чата протокола">в записи</span>` : ''}${needDoc(c) ? ` <span class="chip r" title="${esc(c.red.join(', '))}">нужен врач</span>` : ''}${unreadOf(c) ? ` <span class="chip r">${unreadOf(c)} нов.</span>` : ''}</b><span class="sub">${esc(c.email)}</span></td><td>${curChip(c)}</td><td>${status(c)}</td><td data-l="Ждёт назначения">${asgCell(c)}</td><td data-l="Отметки">${marksCell(c)}</td>
+      return `<tr data-a="open" data-id="${esc(c.email)}" tabindex="0"><td><b>${esc(c.name)}${c.tariff === TARIFF_IND ? ` <span class="chip m">инд.</span>` : ''}${upgChip(c)}${ibsChip(c)}${c.early ? ` <span class="chip m" title="Админ открыл часть уроков или меню раньше срока">досрочно</span>` : ''}${c.rec ? ` <span class="chip rec" title="Купили запись: программа по расписанию потока, без чата протокола">в записи</span>` : ''}${needDoc(c) ? ` <span class="chip r" title="${esc(c.red.join(', '))}">нужен врач</span>` : ''}${unreadOf(c) ? ` <span class="chip r">${unreadOf(c)} нов.</span>` : ''}</b><span class="sub">${esc(c.email)}</span></td><td>${curChip(c)}</td><td>${status(c)}</td><td data-l="Ждёт назначения">${asgCell(c)}</td><td data-l="Отметки">${marksCell(c)}</td>
       <td>${c.filled && c.type ? `<span class="chip">${TYPES[c.type].short}</span>${c.assigned ? '' : ' <span class="small muted">авто</span>'}` : `<span class="nd muted">—</span>`}</td>
       <td data-l="Уроки">${c.assigned ? `<span class="mini"><span class="pb"><i style="width:${lp}%"></i></span>${lp}%</span>` : '<span class="nd">—</span>'}</td>
       <td data-l="Трекер">${wt ? `<span class="mini"><span class="pb"><i style="width:${wt.p}%"></i></span>${wt.p}%</span>` : '<span class="nd">—</span>'}</td>
@@ -9097,7 +9130,7 @@ const Adm = (() => {
     <div class="ch"><div class="who"><span class="av">${esc(initials)}</span><div><h1 style="margin:0">${esc(c.name)}</h1><p class="muted" style="margin:0">${esc(c.email)}${c.paidOnly ? ' · из выгрузки GetCourse' : ''}</p>
     ${c.paidOnly ? '' : `<div class="row2" style="align-items:center;margin-top:6px"><label class="small muted">Куратор: <select id="curSel" class="sel" style="width:auto;display:inline-block;padding:4px 10px"><option value="">— ${W(c).fr} —</option>${curators().map(x => `<option value="${esc(x.email)}" ${x.email === c.cur ? 'selected' : ''}>${esc(x.name)}${x.email === meEmail() ? ' (я)' : ''}</option>`).join('')}</select></label>
       ${c.cur !== meEmail() ? `<button class="btn sm mag" data-a="assignMe">Закрепить за мной</button>` : ''}<button class="btn sm" data-a="chatFull" title="Открыть чат на весь экран">${I.chat ? I.chat.replace('<svg', '<svg width="15" height="15" style="vertical-align:-2px;margin-right:4px"') : ''}Чат с ${W(c).i}${unreadOf(c) ? ` <span class="chip r" style="margin-left:4px">${unreadOf(c)}</span>` : ''}</button></div>`}
-    ${c.paidOnly ? '' : `<label class="small muted">Тариф: <select id="tariff" class="sel" style="width:auto;display:inline-block;padding:4px 10px">${['Общий', TARIFF_IND].map(t => `<option ${t === c.tariff ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${c.upg ? ` <span class="chip upg" title="В оплатах GetCourse есть «Переход на тариф „Индивидуальный“»">перешла с общего</span>` : ''}
+    ${c.paidOnly ? '' : `<label class="small muted">Тариф: <select id="tariff" class="sel" style="width:auto;display:inline-block;padding:4px 10px">${['Общий', TARIFF_IND].map(t => `<option ${t === c.tariff ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${c.upg ? ` <span class="chip upg" title="В оплатах GetCourse есть «Переход на тариф „Индивидуальный“»">перешла с общего</span>` : ''}${(x => x ? `<div class="small" style="margin-top:6px"><span class="chip ${x.k === 'like' ? 'ibsl' : 'ibs'}">${IBS_T[x.k]}</span> <span class="muted">${esc(x.k === 'say' ? 'в анкете: «' + x.txt.slice(0, 160) + '»' : x.signs.join('; '))}</span></div>` : '')(ibsOf(c))}
       <label class="small muted" title="«В записи» — без чата протокола, без розыгрыша и живых вебинаров (только их записи), в уроках «Перед стартом» нет дат; на индивидуальном тарифе остаётся личный чат с куратором">Формат: <select id="fmtSel" class="sel" style="width:auto;display:inline-block;padding:4px 10px"><option value="" ${c.rec ? '' : 'selected'}>Поток</option><option value="rec" ${c.rec ? 'selected' : ''}>В записи</option></select></label>`}</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${status(c)}
       ${!c.filled && !c.paidOnly ? `<button class="btn ghost sm" data-a="asStudentQ" title="Что ${W(c) === WM ? 'он видит' : 'она видит'} сейчас: анкета${c.draft ? ' — с ответами из черновика, на шаге, где ' + (W(c) === WM ? 'он' : 'она') + ' остановил' + W(c).l : ''}">Кабинет ${W(c) === WM ? 'его' : 'её'} глазами</button>` : ''}${c.assigned ? `<button class="btn ghost sm" data-a="asStudent">Кабинет ${W(c) === WM ? 'его' : 'её'} глазами</button>` : c.filled ? `<button class="btn ghost sm" disabled title="Пока протокол не назначен, ${W(c) === WM ? 'клиент видит' : 'клиентка видит'} только экран «Анкета на проверке»: фото языка, файлы и чат с куратором (на индивидуальном тарифе). Уроки и меню откроются после назначения протокола.">Кабинет ${W(c) === WM ? 'его' : 'её'} глазами — после назначения</button>` : ''}
@@ -9927,6 +9960,7 @@ const Adm = (() => {
     if (a === 'abp') { AV.abp = b.dataset.v; return render(true); }
     if (a === 'abt') { AV.abt = b.dataset.v; return render(true); }
     if (a === 'abCsv') return abCsv();
+    if (a === 'ibsCsv') return ibsCsv();
     if (a === 'open') { closeDr(); AV = { s:'client', id:b.dataset.id, tab:'lessons' }; render(); return window.scrollTo(0,0); }
     if (a === 'cf') { CF[b.dataset.k] = b.dataset.v; return render(true); }
     if (a === 'fbk') { AV.fk = b.dataset.v; return render(true); }
