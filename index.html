@@ -1990,6 +1990,9 @@ body.chfull-on{overflow:hidden}
 
 .t.ab{min-width:0}.t.ab tbody tr{cursor:default}.t.ab td:not(:first-child),.t.ab th:not(:first-child){white-space:nowrap}
 .chip.ibs{background:#FFF1E0;border-color:#F2C48D;color:#8A4B00;font-weight:700}.chip.ibsl{background:#FFF8EE;border-color:#F2D7B3;color:#8A5A1F;border-style:dashed}
+.sth{font-size:20px;margin:8px 0 12px;color:var(--g,#173f35)}.stg{align-items:start}
+@media print{.side,.nav,.tools,[data-a=statCsv],[data-a=statPrint]{display:none!important}.stg{display:block}.stg>.panel{break-inside:avoid;margin-bottom:10px}}
+.stg .wkr{grid-template-columns:minmax(0,1.5fr) minmax(50px,1fr) auto;gap:10px}.stg .wkr span:last-child{white-space:nowrap;min-width:64px}.stg .wkr span:first-child{line-height:1.3}
 
 /* ── дополнения платформы ── */
 [hidden]{display:none!important}
@@ -8855,6 +8858,7 @@ const Adm = (() => {
     $('#side').innerHTML = `<div class="brand">HOLISTICA<i>DOC</i></div><div class="prog">Формула здоровья ЖКТ${MODE === 'demo' ? '<br>Демо-режим' : ''}</div>
     <div class="navs">
     <button class="nav ${AV.s === 'over' ? 'on' : ''}" data-a="nav" data-s="over">${I.over}Обзор</button>
+    <button class="nav ${AV.s === 'stat' ? 'on' : ''}" data-a="nav" data-s="stat">${I.over}Статистика потока</button>
     <button class="nav ${(AV.s === 'clients' && CF.st !== 'review') || AV.s === 'client' ? 'on' : ''}" data-a="nav" data-s="clients">${I.cl}Клиенты<span class="n">${C.length}</span></button>
     <button class="nav ${AV.s === 'clients' && CF.st === 'review' ? 'on' : ''}" data-a="navq" data-st="review">${I.ck}Проверка<span class="n">${rv}</span></button>
     <button class="nav ${AV.s === 'comments' ? 'on' : ''}" data-a="nav" data-s="comments">${I.cm}Комментарии<span class="n">${openThreads().length}</span></button>
@@ -8906,7 +8910,7 @@ const Adm = (() => {
     const kept = {}; document.querySelectorAll('#adm textarea[data-keep]').forEach(t => { kept[t.dataset.keep] = t.value; });
     Object.assign(kept, AV.restore || {}); AV.restore = null;
     const fk = focusKeep();
-    $('#adm').innerHTML = ({ over, clients, client, catalog, comments, chats, gchats, rtime, ratings, raffle, reviews, ab: abReport })[AV.s]();
+    $('#adm').innerHTML = ({ over, clients, client, catalog, comments, chats, gchats, rtime, ratings, raffle, reviews, ab: abReport, stat })[AV.s]();
     document.querySelectorAll('#adm textarea[data-keep]').forEach(t => { const v = kept[t.dataset.keep]; if (v != null && v !== t.value) t.value = v; });
     fk();
     const ch1 = document.querySelector('#chat .chat');
@@ -8920,7 +8924,7 @@ const Adm = (() => {
   }
   // Раздел админки запоминается в адресе (#a=clients, #a=client&c=почта) и в вкладке браузера:
   // после обновления страницы куратор остаётся там же, где был, — с тем же прокрутом.
-  const VIEWS = ['over','clients','client','catalog','comments','chats','gchats','rtime','ratings','raffle','reviews','ab'];
+  const VIEWS = ['over','clients','client','catalog','comments','chats','gchats','rtime','ratings','raffle','reviews','ab','stat'];
   let viewDone = false;
   function saveView(){
     const v = { a: AV.s }; if (AV.s === 'client' && AV.id) { v.c = AV.id; if (AV.tab && AV.tab !== 'lessons') v.t = AV.tab; } if (AV.s === 'clients' && CF.st !== 'all') v.f = CF.st; if (AV.s === 'gchats' && AV.t) v.t = AV.t;
@@ -9720,6 +9724,84 @@ const Adm = (() => {
     const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     saveAs(url, 'Точка А — Точка Б.csv'); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
+  // ── Статистика потока (30.11): кто пришёл и результаты; одни и те же данные — на экране и в CSV ──
+  function statData(){
+    const pf = AV.stp || 'all', tf = AV.stt || 'all';
+    const TF = { all: () => true, gen: c => c.tariff !== TARIFF_IND && !c.rec, ind: c => c.tariff === TARIFF_IND, rec: c => !!c.rec };
+    const all = C.filter(c => TF[tf](c) && (pf === 'all' || (c.filled && c.type === pf)));
+    const filled = all.filter(c => c.filled), asg = all.filter(c => c.assigned);
+    const S = [], sec = (id, title, base, rows, note) => S.push({ id, title, base, rows, note });
+    const cnt = (L, f) => L.filter(f).length;
+    sec('kpi', 'Поток', all.length, [['Оплатили / получили доступ', all.length], ['Вошли в кабинет', cnt(all, c => stageOf(c) >= 1)], ['Заполнили анкету', filled.length], ['Назначен протокол', asg.length],
+      ['Заполнили итоговую анкету', cnt(asg, c => (c.fb || []).some(f => f.key === 'final'))]]);
+    sec('tar', 'Тарифы', all.length, [['Общий', cnt(all, c => c.tariff !== TARIFF_IND && !c.rec)], ['Индивидуальный', cnt(all, c => c.tariff === TARIFF_IND)], ['В записи', cnt(all, c => c.rec)],
+      ['…из них перешли с общего на индивидуальный', cnt(all, c => c.upg)], ['Продлили доступ', cnt(all, extC)]]);
+    sec('type', 'Протоколы (назначенные)', asg.length, ['slow', 'infl', 'sens', 'mix'].map(k => [TYPES[k].name, cnt(asg, c => c.type === k)]));
+    const ages = filled.map(c => parseInt(((c.quiz || {}).personal || {}).age, 10)).filter(v => v >= 14 && v <= 99).sort((a, b) => a - b);
+    const AG = [['до 30', 0, 29], ['30–39', 30, 39], ['40–49', 40, 49], ['50–59', 50, 59], ['60 и старше', 60, 200]];
+    sec('age', 'Возраст', ages.length, AG.map(([t, a, b]) => [t, ages.filter(v => v >= a && v <= b).length]),
+      ages.length ? `Медиана — ${ages[Math.floor(ages.length / 2)]} лет, средний — ${Math.round(ages.reduce((s, v) => s + v, 0) / ages.length)}.` : '');
+    const bmi = filled.map(c => parseFloat(String(((c.quiz || {}).personal || {}).bmi || '').replace(',', '.'))).filter(v => v > 10 && v < 70);
+    sec('bmi', 'Индекс массы тела', bmi.length, [['Ниже нормы (до 18,5)', bmi.filter(v => v < 18.5).length], ['Норма (18,5–24,9)', bmi.filter(v => v >= 18.5 && v < 25).length],
+      ['Избыточный вес (25–29,9)', bmi.filter(v => v >= 25 && v < 30).length], ['Ожирение (30 и выше)', bmi.filter(v => v >= 30).length]]);
+    const dx = {}; let noDx = 0; filled.forEach(c => { const L = (c.quiz.diagnoses || []); if (!L.length) noDx++; L.forEach(d => { dx[d] = (dx[d] || 0) + 1; }); });
+    sec('dx', 'Частые диагнозы (из анкеты)', filled.length, Object.entries(dx).sort((a, b) => b[1] - a[1]).slice(0, 15).concat([['Не отметили ни одного диагноза', noDx]]), 'Одна клиентка может отметить несколько диагнозов.');
+    const ib = filled.map(ibsOf).filter(Boolean);
+    sec('ibs', 'СРК', filled.length, [['Диагноз СРК в анкете', ib.filter(x => x.k === 'dx').length], ['СРК со слов (в комментарии)', ib.filter(x => x.k === 'say').length], ['Похоже на СРК по симптомам', ib.filter(x => x.k === 'like').length]]);
+    const ST7 = ['Со стресса или тяжёлого периода', 'После болезни, операции или лекарств', 'После смены питания или диеты', 'Не помню'];
+    const st7 = filled.map(c => +((c.quiz.raw || {}).b11q7) || 0).filter(Boolean);
+    sec('start', 'С чего всё началось', st7.length, ST7.map((t, i) => [t, st7.filter(v => v === i + 1).length]));
+    const sym = filled.filter(c => c.quiz.scores);
+    sec('sym', 'Жалобы на старте (4+ из 10)', sym.length, SYM.map(s => [s.t, sym.filter(c => (c.quiz.scores[s.k] || 0) >= 4).length]).sort((a, b) => b[1] - a[1]));
+    // результаты
+    const fbs = asg.flatMap(c => (c.fb || []).map(f => Object.assign({ c }, f)));
+    ['w1', 'w2', 'w3', 'w4', 'w5'].forEach(k => { const L = fbs.filter(f => f.key === k && f.answers.feel); if (!L.length) return;
+      sec('feel_' + k, 'Самочувствие — ' + FB_TITLE[k].toLowerCase(), L.length, ['Лучше', 'Без изменений', 'Хуже'].map(o => [o, L.filter(f => f.answers.feel === o).length])); });
+    const fin = fbs.filter(f => f.key === 'final');
+    [['chDig', 'Итог: пищеварение'], ['chEnergy', 'Итог: энергия и бодрость'], ['chFeel', 'Итог: общее самочувствие']].forEach(([k, t]) => { const L = fin.filter(f => f.answers[k]);
+      sec('fin_' + k, t, L.length, AB_CH.map(o => [o, L.filter(f => f.answers[k] === o).length])); });
+    const fl = fin.filter(f => f.answers.follow); sec('fin_follow', 'Итог: насколько следовали протоколу', fl.length, AB_FOL.map(o => [o, fl.filter(f => f.answers.follow === o).length]));
+    const ab = asg.map(c => abOf(c)), chk = ab.filter(x => x.sumB !== null && x.sumA !== null), wl = ab.filter(x => x.wA && x.wB), tl = ab.filter(x => x.tA && x.tB);
+    const avg = arr => arr.length ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length * 10) / 10 : null;
+    const nv = fin.map(f => f.answers.nps).filter(v => v !== undefined && v !== '').map(Number).filter(v => !isNaN(v));
+    const nps = nv.length ? Math.round((nv.filter(v => v >= 9).length - nv.filter(v => v <= 6).length) / nv.length * 100) : null;
+    sec('res', 'Итог в цифрах', null, [['Стало меньше жалоб (по замерам в «Прогрессе»)', chk.filter(x => x.sumB < x.sumA).length, chk.length],
+      ['Вес: среднее изменение, кг', avg(wl.map(x => x.wB - x.wA)), null, wl.length], ['Талия: среднее изменение, см', avg(tl.map(x => x.tB - x.tA)), null, tl.length],
+      ['NPS (индекс рекомендации)', nps, null, nv.length], ['Средняя оценка «порекомендует», из 10', avg(nv), null, nv.length]]);
+    const nx = fin.filter(f => f.answers.next); sec('fin_next', 'Итог: что дальше', nx.length, ['Да, хочу продлить доступ', 'Да, интересна следующая программа', 'Подумаю', 'Пока нет'].map(o => [o, nx.filter(f => f.answers.next === o).length]));
+    const rv = fin.filter(f => f.answers.reviewOk); sec('fin_rv', 'Итог: согласие на отзыв', rv.length, ['Да, с моим именем', 'Да, анонимно', 'Нет'].map(o => [o, rv.filter(f => f.answers.reviewOk === o).length]));
+    const em = new Set(all.map(c => c.email)), rz = rzList().filter(r => em.has(r.email));
+    sec('rz', 'Розыгрыш', asg.length, [['Прислали работу', rz.length], ['Работа принята', rz.filter(r => r.status === RZ_ST.ok).length]]);
+    return { S, pf, tf, n: all.length };
+  }
+  function stat(){
+    const { S, pf, tf, n } = statData(), pct = (a, b) => b ? Math.round(a / b * 100) : 0, fmtN = v => v === null || v === undefined ? '—' : String(v).replace('.', ',');
+    const seg = (k, v, t, cur) => `<button class="${cur === v ? 'on' : ''}" data-a="${k}" data-v="${v}">${t}</button>`;
+    const panel = s => `<div class="panel"><h2><span>${esc(s.title)}</span>${s.base !== null ? `<span class="small muted">${s.base}</span>` : ''}</h2>
+      ${s.id === 'res' ? s.rows.map(r => `<div class="ar"><span>${esc(r[0])}</span><b>${r[2] ? `${r[1]} из ${r[2]} (${pct(r[1], r[2])}%)` : `${fmtN(r[1])}${r[3] !== undefined ? ` <span class="muted small">· ${r[3]} чел.</span>` : ''}`}</b></div>`).join('')
+        : s.base ? `<div class="abd">${s.rows.map(r => `<div class="wkr"><span>${esc(r[0])}</span><span class="pb"><i style="width:${pct(r[1], s.base)}%"></i></span><span>${r[1]} · ${pct(r[1], s.base)}%</span></div>`).join('')}</div>` : '<p class="small muted" style="margin:0">Пока нет данных.</p>'}
+      ${s.note ? `<p class="small muted" style="margin:8px 0 0">${esc(s.note)}</p>` : ''}</div>`;
+    const kpi = S.find(s => s.id === 'kpi'), K = kpi.rows;
+    const who = S.filter(s => ['tar', 'type', 'age', 'bmi', 'ibs', 'start', 'dx', 'sym'].includes(s.id)), res = S.filter(s => /^(feel_|fin_|res|rz)/.test(s.id));
+    return `<div class="head"><div><h1>Статистика потока</h1><p class="muted" style="margin:0">Данные на ${fmt(Date.now())}${D.settings && D.settings.start ? ' · старт потока ' + fmt(D.settings.start) : ''}. Проценты — от числа ответивших на вопрос (число в углу блока).</p></div>
+      <span class="row" style="gap:8px"><button class="btn sm ghost" data-a="statCsv">Скачать (CSV)</button><button class="btn sm ghost" data-a="statPrint">Печать / PDF</button></span></div>
+    <div class="tools" style="margin-bottom:12px"><span class="seg">${seg('stp', 'all', 'Все протоколы', pf)}${['slow', 'infl', 'sens', 'mix'].map(k => seg('stp', k, TYPES[k].short, pf)).join('')}</span>
+      <span class="seg">${seg('stt', 'all', 'Все тарифы', tf)}${seg('stt', 'gen', 'Общий', tf)}${seg('stt', 'ind', 'Индивидуальный', tf)}${seg('stt', 'rec', 'В записи', tf)}</span></div>
+    <div class="grid g4" style="margin-bottom:16px">${K.slice(0, 1).concat(K.slice(2)).map((r, i) => `<div class="panel kpi"><b>${r[1]}</b><span>${esc(r[0].toLowerCase())}${i ? ` · ${pct(r[1], n)}%` : ''}</span></div>`).join('')}</div>
+    <h2 class="sth">Кто пришёл</h2>
+    <div class="grid g3 stg" style="margin-bottom:16px">${who.map(panel).join('')}</div>
+    <h2 class="sth">Результаты</h2>
+    <div class="grid g3 stg">${res.map(panel).join('')}</div>`;
+  }
+  function statCsv(){
+    const { S, pf, tf } = statData(), q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '';
+    const L = [['Раздел', 'Показатель', 'Значение', 'Доля', 'Из скольких'].map(q).join(';')];
+    L.push([`Фильтр: протокол — ${pf === 'all' ? 'все' : TYPES[pf].short}, тариф — ${({ all:'все', gen:'общий', ind:'индивидуальный', rec:'в записи' })[tf]}`, '', '', '', ''].map(q).join(';'));
+    S.forEach(s => s.rows.forEach(r => { const base = s.id === 'res' ? (r[2] || r[3] || '') : s.base;
+      L.push([s.title, r[0], r[1] === null ? '' : String(r[1]).replace('.', ','), s.id === 'res' ? (r[2] ? pct(r[1], r[2]) : '') : pct(r[1], s.base), base].map(q).join(';')); }));
+    const url = URL.createObjectURL(new Blob(['﻿' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    saveAs(url, 'Статистика потока ЖКТ 4.0.csv'); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
   function reviews(){
     const f = AV.vf || 'wait', all = rvList(), wait = all.filter(x => x.rv !== RV_OK), ok = all.filter(x => x.rv === RV_OK);
     const list = (f === 'wait' ? wait : f === 'ok' ? ok : all).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -9961,6 +10043,9 @@ const Adm = (() => {
     if (a === 'abt') { AV.abt = b.dataset.v; return render(true); }
     if (a === 'abCsv') return abCsv();
     if (a === 'ibsCsv') return ibsCsv();
+    if (a === 'statCsv') return statCsv();
+    if (a === 'statPrint') return window.print();
+    if (a === 'stp' || a === 'stt') { AV[a] = b.dataset.v; return render(true); }
     if (a === 'open') { closeDr(); AV = { s:'client', id:b.dataset.id, tab:'lessons' }; render(); return window.scrollTo(0,0); }
     if (a === 'cf') { CF[b.dataset.k] = b.dataset.v; return render(true); }
     if (a === 'fbk') { AV.fk = b.dataset.v; return render(true); }
