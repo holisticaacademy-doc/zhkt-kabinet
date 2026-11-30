@@ -1988,6 +1988,8 @@ body.chfull-on{overflow:hidden}
 #chat .chfull-x{position:absolute;top:18px;right:clamp(16px,3vw,32px);z-index:2}
 @media (max-width:700px){#chat.chfull{top:0;bottom:0;width:100vw;border-radius:0;padding:12px 12px 10px}#chat.chfull>h2{font-size:16px;padding-right:110px}#chat .chfull-x{top:10px;right:12px}}
 
+.t.ab{min-width:0}.t.ab tbody tr{cursor:default}.t.ab td:not(:first-child),.t.ab th:not(:first-child){white-space:nowrap}
+
 /* ── дополнения платформы ── */
 [hidden]{display:none!important}
 .side .role b{display:block;font-size:13px;margin-bottom:2px}
@@ -8828,6 +8830,7 @@ const Adm = (() => {
     ${isAdmRole() ? `<button class="nav ${AV.s === 'rtime' ? 'on' : ''}" data-a="nav" data-s="rtime">${I.over}Аналитика кураторов${(() => { rtLoad(); const n = rtOpenLate(); return n ? `<span class="n warn">${n}</span>` : ''; })()}</button>` : ''}
     <button class="nav ${AV.s === 'raffle' ? 'on' : ''}" data-a="nav" data-s="raffle">${I.ck}Розыгрыш<span class="n">${rzList().filter(r => r.status === RZ_ST.wait).length}</span></button>
     <button class="nav ${AV.s === 'reviews' ? 'on' : ''}" data-a="nav" data-s="reviews">${I.star}Итоговые отзывы<span class="n">${rvList().filter(f => f.rv !== RV_OK).length}</span></button>
+    <button class="nav ${AV.s === 'ab' ? 'on' : ''}" data-a="nav" data-s="ab">${I.over}Точка А → Б<span class="n">${C.filter(c => c.assigned && (c.fb || []).some(f => f.key === 'final')).length}</span></button>
     <button class="nav ${AV.s === 'ratings' ? 'on' : ''}" data-a="nav" data-s="ratings">${I.star}Оценки<span class="n">${fbFlagged().length}</span></button>
     <button class="nav ${AV.s === 'catalog' ? 'on' : ''}" data-a="nav" data-s="catalog">${I.cat}Материалы</button></div>
     <div class="role"><label>Вы вошли как</label><b>${esc(S.user.name || S.user.email)}</b><span class="small" style="color:#C9E3D3">${esc(S.user.role)}</span>
@@ -8870,7 +8873,7 @@ const Adm = (() => {
     const kept = {}; document.querySelectorAll('#adm textarea[data-keep]').forEach(t => { kept[t.dataset.keep] = t.value; });
     Object.assign(kept, AV.restore || {}); AV.restore = null;
     const fk = focusKeep();
-    $('#adm').innerHTML = ({ over, clients, client, catalog, comments, chats, gchats, rtime, ratings, raffle, reviews })[AV.s]();
+    $('#adm').innerHTML = ({ over, clients, client, catalog, comments, chats, gchats, rtime, ratings, raffle, reviews, ab: abReport })[AV.s]();
     document.querySelectorAll('#adm textarea[data-keep]').forEach(t => { const v = kept[t.dataset.keep]; if (v != null && v !== t.value) t.value = v; });
     fk();
     const ch1 = document.querySelector('#chat .chat');
@@ -8884,7 +8887,7 @@ const Adm = (() => {
   }
   // Раздел админки запоминается в адресе (#a=clients, #a=client&c=почта) и в вкладке браузера:
   // после обновления страницы куратор остаётся там же, где был, — с тем же прокрутом.
-  const VIEWS = ['over','clients','client','catalog','comments','chats','gchats','rtime','ratings','raffle','reviews'];
+  const VIEWS = ['over','clients','client','catalog','comments','chats','gchats','rtime','ratings','raffle','reviews','ab'];
   let viewDone = false;
   function saveView(){
     const v = { a: AV.s }; if (AV.s === 'client' && AV.id) { v.c = AV.id; if (AV.tab && AV.tab !== 'lessons') v.t = AV.tab; } if (AV.s === 'clients' && CF.st !== 'all') v.f = CF.st; if (AV.s === 'gchats' && AV.t) v.t = AV.t;
@@ -9145,6 +9148,7 @@ const Adm = (() => {
         ${answersPanel(c)}
     ${chatPanel(c)}
     ${clientComments(c)}
+    ${abPanel(c)}
     ${fbPanel(c)}
     ${menuPanel(c)}
     ${fold('mat', 'Материалы клиента', ['lessons','practices','spices','phyto'].map(k => eff(c, k).length + ' ' + ({lessons:'уроков',practices:'практик',spices:'специй',phyto:'фитосоставов'})[k]).join(' · ') + (ovCount(c) ? ' · правок: ' + ovCount(c) : ''), `<div style="display:flex;justify-content:flex-end;margin-bottom:12px"><button class="btn mag" data-a="addMat">+ Добавить материал</button></div>
@@ -9590,6 +9594,99 @@ const Adm = (() => {
   function rzList(){ return ((D && D.raffle) || []).map(r => ({ email: String(r['Email'] || '').trim().toLowerCase(), name: r['Имя'] || r['Email'], protocol: r['Протокол'] || '', kind: r['Что прислали'] || '', files: +r['Файлов'] || 0,
     folder: r['Папка'] || '', video: r['Видео (ссылка)'] || '', review: r['Отзыв'] || '', status: r['Статус'] || RZ_ST.wait, comment: r['Комментарий куратора'] || '', by: r['Проверил'] || '', at: r['Дата'] || '', rat: r['Дата проверки'] || '' })); }
   function rvList(){ return fbAll().filter(f => f.key === 'final'); }
+  // ── Точка А → Точка Б (30.11): входная анкета → итоговая анкета «Ваша точка Б» + последний замер в «Прогрессе» + вес/талия из профиля ──
+  const AB_CH = ['Заметно лучше', 'Немного лучше', 'Без изменений', 'Хуже'], AB_FOL = ['0%', '25%', '50%', '75%', '100%'];
+  function abOf(c){
+    const a = c.quiz || {}, sc = a.scores || {}, p = a.personal || {}, pf = c.profile || {};
+    const fin = (c.fb || []).find(f => f.key === 'final') || null, checks = (c.state && c.state.checks) || [], last = checks.length ? checks[checks.length - 1] : null;
+    const sum = o => SYM.reduce((s, x) => s + (+(o || {})[x.k] || 0), 0);
+    const n = v => { const x = parseFloat(String(v || '').replace(',', '.')); return x > 0 ? x : 0; };
+    return { fin, ans: (fin && fin.answers) || {}, last, sc, sumA: c.quiz ? sum(sc) : null, sumB: last ? sum(last.scores) : null,
+      wA: n(p.weight), wB: n(pf.weight), tA: n(p.waist), tB: n(pf.waist), pfAt: pf.at || '' };
+  }
+  const abDelta = (A, B, unit, goodDown) => { if (!A || !B) return ''; const d = Math.round((B - A) * 10) / 10; if (!d) return '<em class="muted">=</em>';
+    const good = goodDown ? d < 0 : d > 0; return `<em class="${good ? 'good' : 'bad'}">${d > 0 ? '+' : '−'}${String(Math.abs(d)).replace('.', ',')}${unit || ''}</em>`; };
+  const abShort = v => ({ 'Заметно лучше': 'заметно лучше', 'Немного лучше': 'немного лучше', 'Без изменений': 'без изменений', 'Хуже': 'хуже' })[v] || '—';
+  // блок в карточке клиентки
+  function abPanel(c){
+    if (!c.assigned) return '';
+    const x = abOf(c), dA = c.filledAt ? fmt(c.filledAt) : 'анкета', dB = x.last ? fmt(x.last.at) : '';
+    const sub = x.fin ? `итоговая анкета ${fmt(x.fin.date)}` : 'итоговая анкета ещё не заполнена';
+    const symRows = SYM.map(s => { const A = +x.sc[s.k] || 0, B = x.last ? +x.last.scores[s.k] || 0 : null;
+      return `<tr><td>${esc(s.t)}</td><td>${A}</td><td>${B === null ? '—' : B}</td><td>${B === null ? '' : abDelta(A || 0.0001, B || 0.0001, '', true).replace('0,0001', '0')}</td></tr>`; }).join('');
+    const sumRow = `<tr><td><b>Сумма жалоб (0–50)</b></td><td><b>${x.sumA}</b></td><td><b>${x.sumB === null ? '—' : x.sumB}</b></td><td>${x.sumB === null ? '' : abDelta(x.sumA || 0.0001, x.sumB || 0.0001, '', true)}</td></tr>`;
+    const bodyRows = [['Вес, кг', x.wA, x.wB], ['Талия, см', x.tA, x.tB]].map(([t, A, B]) => `<tr><td>${t}</td><td>${A || '—'}</td><td>${B || '—'}</td><td>${abDelta(A, B, '', true)}</td></tr>`).join('');
+    const ans = x.ans, rowA = (t, v) => v ? `<div class="ar"><span>${esc(t)}</span><b>${esc(v)}</b></div>` : '';
+    const TX = [['stateText', 'Как изменилось состояние'], ['implemented', 'Какие рекомендации внедрила'], ['hard', 'Что далось сложнее всего'], ['best', 'Самые полезные темы']];
+    const finBlock = x.fin ? `<div class="as"><div class="ah">Итоговая анкета «Ваша точка Б» · ${fmt(x.fin.date)}</div>
+        ${rowA('Пищеварение', ans.chDig)}${rowA('Энергия и бодрость', ans.chEnergy)}${rowA('Общее самочувствие', ans.chFeel)}${rowA('Следование протоколу', ans.follow)}
+        ${rowA('Порекомендует (0–10)', ans.nps)}${rowA('Понимание адаптации', ans.adapt)}${rowA('Продолжение', ans.next)}</div>
+        ${TX.filter(([k]) => ans[k]).map(([k, t]) => `<p class="small" style="margin:10px 0 0"><b>${t}</b></p><p class="small" style="white-space:pre-wrap;margin:2px 0 0">${esc(ans[k])}</p>`).join('')}`
+      : `<p class="small muted" style="margin:0">${W(c).N} ещё не заполнил${W(c).l === 'ла' ? 'а' : ''} итоговую анкету «Ваша точка Б» — она открывается в разделе «Завершение».</p>`;
+    return fold('ab', 'Точка А → Точка Б', sub, `
+      <div class="tw"><table class="t ab"><thead><tr><th>Жалобы (0–10)</th><th>Точка А · ${dA}</th><th>Точка Б${dB ? ' · замер ' + dB : ''}</th><th>Изменение</th></tr></thead><tbody>${symRows}${sumRow}</tbody></table></div>
+      ${x.last ? '' : `<p class="small muted" style="margin:6px 0 0">Точка Б по жалобам — последний замер в разделе «Прогресс». ${W(c).N} ещё не делал${W(c).l === 'ла' ? 'а' : ''} замер.</p>`}
+      <div class="tw" style="margin-top:12px"><table class="t ab"><thead><tr><th>Параметры</th><th>Точка А · анкета</th><th>Точка Б${x.pfAt ? ' · профиль ' + fmt(x.pfAt) : ''}</th><th>Изменение</th></tr></thead><tbody>${bodyRows}</tbody></table></div>
+      <div style="margin-top:12px">${finBlock}</div>`);
+  }
+  // сводный отчёт по всем
+  function abReport(){
+    const pf = AV.abp || 'all', tf = AV.abt || 'all';
+    const TF = { all: () => true, gen: c => c.tariff !== TARIFF_IND && !c.rec, ind: c => c.tariff === TARIFF_IND, rec: c => !!c.rec };
+    const list = C.filter(c => c.assigned && (pf === 'all' || c.type === pf) && TF[tf](c)).map(c => Object.assign({ c }, abOf(c)));
+    const fin = list.filter(x => x.fin), chk = list.filter(x => x.sumB !== null && x.sumA !== null);
+    const pct = (a, b) => b ? Math.round(a / b * 100) : 0, avg = arr => arr.length ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length * 10) / 10 : null;
+    const fmtN = v => v === null ? '—' : String(v).replace('.', ',');
+    const wl = list.filter(x => x.wA && x.wB), tl = list.filter(x => x.tA && x.tB);
+    const dist = (key, opts) => { const L = fin.filter(x => x.ans[key]); return `<div class="abd">${opts.map(o => { const k = L.filter(x => x.ans[key] === o).length;
+      return `<div class="wkr"><span>${esc(o)}</span><span class="pb"><i style="width:${pct(k, L.length)}%"></i></span><span>${k} · ${pct(k, L.length)}%</span></div>`; }).join('')}</div>`; };
+    const nps = fin.map(x => x.ans.nps).filter(v => v !== undefined && v !== '').map(Number).filter(v => !isNaN(v));
+    const npsIdx = nps.length ? Math.round((nps.filter(v => v >= 9).length - nps.filter(v => v <= 6).length) / nps.length * 100) : null;
+    const symRows = SYM.map(s => { const A = chk.map(x => +x.sc[s.k] || 0), B = chk.map(x => +x.last.scores[s.k] || 0), imp = chk.filter(x => (+x.last.scores[s.k] || 0) < (+x.sc[s.k] || 0)).length;
+      return `<tr><td>${esc(s.t)}</td><td>${fmtN(avg(A))}</td><td>${fmtN(avg(B))}</td><td>${chk.length ? pct(imp, chk.length) + '%' : '—'}</td></tr>`; }).join('');
+    const seg = (k, v, t, cur) => `<button class="${cur === v ? 'on' : ''}" data-a="${k}" data-v="${v}">${t}</button>`;
+    const rows = list.slice().sort((a, b) => (b.fin ? 1 : 0) - (a.fin ? 1 : 0) || String(a.c.name).localeCompare(String(b.c.name), 'ru'));
+    return `<div class="head"><div><h1>Точка А → Точка Б</h1><p class="muted" style="margin:0">Точка А — входная анкета. Точка Б — итоговая анкета «Ваша точка Б», жалобы — по последнему замеру в «Прогрессе», вес и талия — из профиля. Учитываются клиентки с назначенным протоколом.</p></div>
+      <button class="btn sm ghost" data-a="abCsv">Скачать таблицу (CSV)</button></div>
+    <div class="tools" style="margin-bottom:12px"><span class="seg">${seg('abp', 'all', 'Все протоколы', pf)}${['slow', 'infl', 'sens', 'mix'].map(k => seg('abp', k, TYPES[k].short, pf)).join('')}</span>
+      <span class="seg">${seg('abt', 'all', 'Все тарифы', tf)}${seg('abt', 'gen', 'Общий', tf)}${seg('abt', 'ind', 'Индивидуальный', tf)}${seg('abt', 'rec', 'В записи', tf)}</span></div>
+    <div class="grid g4" style="margin-bottom:16px">
+      <div class="panel kpi"><b>${fin.length}</b><span>заполнили итоговую из ${list.length} (${pct(fin.length, list.length)}%)</span></div>
+      <div class="panel kpi"><b>${chk.length ? pct(chk.filter(x => x.sumB < x.sumA).length, chk.length) + '%' : '—'}</b><span>стало меньше жалоб (по замеру · ${chk.length} чел.)</span></div>
+      <div class="panel kpi"><b>${wl.length ? fmtN(avg(wl.map(x => x.wB - x.wA))) + ' кг' : '—'}</b><span>среднее изменение веса (${wl.length} чел.)</span></div>
+      <div class="panel kpi"><b>${npsIdx === null ? '—' : npsIdx}</b><span>NPS · средняя оценка ${fmtN(avg(nps))} (${nps.length} отв.)</span></div>
+    </div>
+    <div class="grid g3" style="margin-bottom:16px">
+      <div class="panel"><h2><span>Пищеварение</span></h2>${dist('chDig', AB_CH)}</div>
+      <div class="panel"><h2><span>Энергия и бодрость</span></h2>${dist('chEnergy', AB_CH)}</div>
+      <div class="panel"><h2><span>Общее самочувствие</span></h2>${dist('chFeel', AB_CH)}</div>
+    </div>
+    <div class="grid g2" style="margin-bottom:16px">
+      <div class="panel"><h2><span>Жалобы: в среднем (0–10)</span></h2><div class="tw"><table class="t ab"><thead><tr><th>Жалоба</th><th>Точка А</th><th>Точка Б</th><th>Стало лучше</th></tr></thead><tbody>${symRows}</tbody></table></div>
+        <p class="small muted" style="margin:8px 0 0">Только у тех, кто сделал хотя бы один замер в «Прогрессе» (${chk.length} чел.). Талия: в среднем ${tl.length ? fmtN(avg(tl.map(x => x.tB - x.tA))) + ' см' : '—'} (${tl.length} чел.).</p></div>
+      <div class="panel"><h2><span>Насколько следовали протоколу</span></h2>${dist('follow', AB_FOL)}</div>
+    </div>
+    <div class="panel"><h2><span>По клиенткам</span><span class="small muted">${list.length}</span></h2><div class="tw"><table class="t"><thead><tr><th>Клиентка</th><th>Протокол</th><th>Итоговая</th><th>Жалобы А→Б</th><th>Вес</th><th>Талия</th><th>Пищеварение</th><th>Энергия</th><th>Самочувствие</th><th>Следование</th><th>NPS</th></tr></thead><tbody>
+      ${rows.map(x => `<tr data-a="open" data-id="${esc(x.c.email)}" style="cursor:pointer"><td><b>${esc(x.c.name)}</b>${x.c.tariff === TARIFF_IND ? ' <span class="chip m">инд.</span>' : ''}${x.c.rec ? ' <span class="chip rec">в записи</span>' : ''}</td>
+        <td>${x.c.type ? TYPES[x.c.type].short : '—'}</td><td>${x.fin ? fmt(x.fin.date) : '<span class="muted">—</span>'}</td>
+        <td>${x.sumA === null ? '—' : x.sumA}${x.sumB !== null ? ' → ' + x.sumB + ' ' + abDelta(x.sumA || 0.0001, x.sumB || 0.0001, '', true) : ''}</td>
+        <td>${x.wA && x.wB ? abDelta(x.wA, x.wB, ' кг', true) : '—'}</td><td>${x.tA && x.tB ? abDelta(x.tA, x.tB, ' см', true) : '—'}</td>
+        <td>${abShort(x.ans.chDig)}</td><td>${abShort(x.ans.chEnergy)}</td><td>${abShort(x.ans.chFeel)}</td><td>${esc(x.ans.follow || '—')}</td><td>${esc(x.ans.nps || '—')}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">Нет клиенток по выбранным фильтрам.</td></tr>'}
+    </tbody></table></div></div>`;
+  }
+  function abCsv(){
+    const pf = AV.abp || 'all', tf = AV.abt || 'all';
+    const TF = { all: () => true, gen: c => c.tariff !== TARIFF_IND && !c.rec, ind: c => c.tariff === TARIFF_IND, rec: c => !!c.rec };
+    const list = C.filter(c => c.assigned && (pf === 'all' || c.type === pf) && TF[tf](c)).map(c => Object.assign({ c }, abOf(c)));
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const head = ['Имя', 'Email', 'Протокол', 'Тариф', 'Итоговая анкета'].concat(SYM.map(s => s.t + ' — А'), SYM.map(s => s.t + ' — Б'), ['Сумма жалоб А', 'Сумма жалоб Б', 'Вес А', 'Вес Б', 'Талия А', 'Талия Б',
+      'Пищеварение', 'Энергия', 'Самочувствие', 'Следование протоколу', 'NPS', 'Как изменилось состояние', 'Что внедрила', 'Что далось сложнее всего', 'Самые полезные темы']);
+    const lines = [head.map(q).join(';')].concat(list.map(x => [x.c.name, x.c.email, x.c.type ? TYPES[x.c.type].short : '', x.c.rec ? 'В записи' : x.c.tariff, x.fin ? fmt(x.fin.date) : '']
+      .concat(SYM.map(s => +x.sc[s.k] || 0), SYM.map(s => x.last ? +x.last.scores[s.k] || 0 : ''), [x.sumA, x.sumB === null ? '' : x.sumB, x.wA || '', x.wB || '', x.tA || '', x.tB || '',
+        x.ans.chDig, x.ans.chEnergy, x.ans.chFeel, x.ans.follow, x.ans.nps, x.ans.stateText, x.ans.implemented, x.ans.hard, x.ans.best]).map(q).join(';')));
+    const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    saveAs(url, 'Точка А — Точка Б.csv'); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
   function reviews(){
     const f = AV.vf || 'wait', all = rvList(), wait = all.filter(x => x.rv !== RV_OK), ok = all.filter(x => x.rv === RV_OK);
     const list = (f === 'wait' ? wait : f === 'ok' ? ok : all).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -9827,6 +9924,9 @@ const Adm = (() => {
       return act(() => api('raffleReview', { token:S.token, email:t.dataset.em, status: a === 'rzOk' ? 'ok' : a === 'rzFix' ? 'fix' : 'wait', comment:t.value }), a === 'rzOk' ? 'Работа принята' : a === 'rzFix' ? 'Работа возвращена на доработку' : 'Статус сброшен'); }
     if (a === 'navq') { CF.st = b.dataset.st; if (['review','photo','ai','red'].includes(CF.st)) CF.sort = 'wt'; CF.type = 'all'; CF.mk = 'all'; CF.q = ''; AV = { s:'clients' }; render(); return window.scrollTo(0,0); }
     if (a === 'lp') { AV.lp = b.dataset.v; return render(true); }
+    if (a === 'abp') { AV.abp = b.dataset.v; return render(true); }
+    if (a === 'abt') { AV.abt = b.dataset.v; return render(true); }
+    if (a === 'abCsv') return abCsv();
     if (a === 'open') { closeDr(); AV = { s:'client', id:b.dataset.id, tab:'lessons' }; render(); return window.scrollTo(0,0); }
     if (a === 'cf') { CF[b.dataset.k] = b.dataset.v; return render(true); }
     if (a === 'fbk') { AV.fk = b.dataset.v; return render(true); }
