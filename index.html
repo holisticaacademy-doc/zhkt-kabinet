@@ -3109,8 +3109,8 @@ var LESSON_ABOUT = {
     ['Поймёте, кто в группе риска', 'Узнаете, какие обследования обсудить с врачом', 'Узнаете правила профилактики']],
   'Отряд круглые черви': ['Круглые черви: как ими заражаются, как это проявляется и как обезопасить себя и детей.',
     ['Узнаете пути заражения', 'Поймёте, какие обследования обсудить с врачом', 'Узнаете правила профилактики']],
-  'Шпаргалка для участников': ['Короткая памятка по блоку паразитологии — всё главное на одной странице.',
-    ['Сохраните памятку себе', 'Будете знать главные правила профилактики']]
+  'Шпаргалка для участников': ['Всё главное из уроков «Невидимые соседи» и «Лечение и профилактика» в одном файле: чек-лист «проверьте себя», какие анализы сдать, питание, травы, профилактика и особенности для вашего типа пищеварения.',
+    ['Сохраните шпаргалку себе', 'Проверите себя по чек-листу', 'Будете знать главные правила профилактики']]
 };
 
 // ── Краткие конспекты видеоуроков (под видео). Формат: «## заголовок», «- пункт», остальное — абзац. ──
@@ -6876,6 +6876,8 @@ function lessonLinks(id, sheet){
   // бонусы паразитолога: презентации на сайте платформы (27.11)
   const BN_PRES = { bn4:'materials/common/bn4_nevidimye_sosedi.pdf', bn5:'materials/common/bn5_lechenie_i_profilaktika.pdf' };
   if (BN_PRES[id] && !files.some(f => f[1] === BN_PRES[id])) files.unshift(['Презентация', BN_PRES[id], 'pdf']);
+  // шпаргалка по двум урокам паразитолога (04.12)
+  if (id === 'bn8' && !files.some(f => f[1] === 'materials/common/bn8_shpargalka_parazity.pdf')) files.unshift(['Шпаргалка «Паразиты и ЖКТ» — сохранить себе', 'materials/common/bn8_shpargalka_parazity.pdf', 'pdf']);
   // итоговый сборник — рабочая тетрадь своего протокола (26.11)
   if (id === 'fin5') { let t = 'slow'; try { t = TYPE() || 'slow'; } catch (e) {} const k = 'materials/' + t + '/kniga_' + t + '.pdf'; if (!files.some(f => f[1] === k)) files.unshift(['Рабочая тетрадь — итоговый сборник конспектов', k, 'pdf']); }
   const loc = localMat(id);
@@ -7289,7 +7291,10 @@ function dash(){
   ${foot()}`;
 }
 // Подпись типа урока: «Текстовый урок», «Видеоурок», «Вебинар», «Процедура», «Практика»…
-const TEXT_IDS = ['infl1_5','infl1_6','infl1_7','mix1_2'];
+const TEXT_IDS = ['infl1_5','infl1_6','infl1_7','mix1_2','bn8'];
+// уроки без видео: ссылку на видео из листа «Уроки» не показываем (04.12: шпаргалка паразитолога — только PDF)
+const NO_VIDEO = ['bn8'];
+const noVid = (id, L) => NO_VIDEO.includes(id) ? Object.assign({}, L, { video:'' }) : L;
 function kindOf(x){
   if (!x) return ''; const d = x.d || '';
   if (catOf(x.id) !== 'lessons') return d;
@@ -7472,7 +7477,7 @@ function item(){
   if (k === 'lessons' && !lessonOpen(x))
     return REC() && x.w === 0 ? `<h1 style="margin-top:22px">${esc(x.t)}</h1><div class="card"><p>Урок скоро откроется.</p></div>` : `<h1 style="margin-top:22px">${esc(x.t)}</h1><div class="card"><p>Урок откроется ${whenTxt(lessonOpenAt(x))} по Москве${menuWeekOf(x) ? '' : ' — ' + WEEKNAME[x.w].toLowerCase()}.</p></div>`;
   if (k === 'lessons') {
-    const L = lessonLinks(x.id, U.links), emb = embedUrl(L.video), textLesson = !L.video && (TEXT_IDS.includes(x.id) || !!LTEXT[x.id] || /^(Текст|Список|Рецепт|Гайд|Трекер|Меню и рецепты|Обратная связь|Задание|Сборник)$/.test(x.d)), ab = lessonAbout(x);
+    const L = noVid(x.id, lessonLinks(x.id, U.links)), emb = embedUrl(L.video), textLesson = !L.video && (TEXT_IDS.includes(x.id) || !!LTEXT[x.id] || /^(Текст|Список|Рецепт|Гайд|Трекер|Меню и рецепты|Обратная связь|Задание|Сборник)$/.test(x.d)), ab = lessonAbout(x);
     const cover = `<button type="button" class="vcov" data-a="vcov" aria-label="Смотреть урок: ${esc(x.t)}"><span class="vc-br">HOLISTICA<i>DOC</i></span><span class="vc-tx"><small>${esc(WEEKSHORT[x.w] || '')} · Формула здоровья ЖКТ</small><b>${esc(x.t)}</b></span><span class="vc-pl"><svg viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z"/></svg>${vpTxt(x.id)}</span></button>`;
     const kid = /kinescope\.io\/embed\/(\w+)/.exec(emb || ''), vp = (U.st.vp || {})[x.id];
     const player = kid ? `<div class="player"><div class="scr">${cover}<div id="kp" data-id="${x.id}" data-url="https://kinescope.io/${kid[1]}" data-emb="${esc(emb)}"></div></div></div>${vp && !vp[3] && vp[0] > 15 ? `<p class="muted small" style="margin:-4px 0 12px">Вы остановились на ${mmss(vp[0])} — видео продолжится с этого места.</p>` : ''}`
