@@ -1993,6 +1993,7 @@ body.chfull-on{overflow:hidden}
 .sth{font-size:20px;margin:8px 0 12px;color:var(--g,#173f35)}.stg{align-items:start}
 @media print{.side,.nav,.tools,[data-a=statCsv],[data-a=statPrint]{display:none!important}.stg{display:block}.stg>.panel{break-inside:avoid;margin-bottom:10px}}
 .stg .wkr{grid-template-columns:minmax(0,1.5fr) minmax(50px,1fr) auto;gap:10px}.stg .wkr span:last-child{white-space:nowrap;min-width:64px}.stg .wkr span:first-child{line-height:1.3}
+.nps{color:#9E007E;font-weight:600;white-space:nowrap;font-size:.92em}.kpi b small.nps{font-size:.55em}
 
 /* ── дополнения платформы ── */
 [hidden]{display:none!important}
@@ -2835,6 +2836,7 @@ function fbQuestions(key) {
     Q.push({ id: 'chDig', col: 'Изменения: пищеварение', type: 'one', o: ['Заметно лучше', 'Немного лучше', 'Без изменений', 'Хуже'], req: 1, t: 'Как изменилось ваше пищеварение с начала программы?' });
     Q.push({ id: 'chEnergy', col: 'Изменения: энергия', type: 'one', o: ['Заметно лучше', 'Немного лучше', 'Без изменений', 'Хуже'], req: 1, t: 'Как изменились энергия и бодрость?' });
     Q.push({ id: 'chFeel', col: 'Изменения: самочувствие', type: 'one', o: ['Заметно лучше', 'Немного лучше', 'Без изменений', 'Хуже'], req: 1, t: 'Как изменилось общее самочувствие?' });
+    Q.push({ id: 'feelText', col: 'Самочувствие: подробно', type: 'text', req: 1, t: 'Опишите подробно, как именно изменилось ваше самочувствие', hint: 'Например: меньше вздутие по вечерам, лучше сплю, но остаётся тяжесть после ужина' });
     Q.push({ id: 'follow', col: 'Следование протоколу', type: 'one', o: ['0%', '25%', '50%', '75%', '100%'], req: 1, t: 'Насколько в целом получилось следовать меню и рекомендациям протокола?' });
     Q.push({ id: 'nps', col: 'Порекомендует (0–10)', type: 'scale', o: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], req: 1,
       t: 'Какова вероятность, что вы порекомендуете нашу программу друзьям или коллегам?', hint: '0 — точно нет, 10 — обязательно порекомендую' });
@@ -2844,6 +2846,7 @@ function fbQuestions(key) {
     Q.push({ id: 'review', col: 'Отзыв', type: 'text', t: 'Ваш отзыв о программе', when: { reviewOk: ['Да, с моим именем', 'Да, анонимно'] } });
   } else {
     Q.push({ id: 'feel', col: 'Самочувствие за неделю', type: 'one', o: ['Лучше', 'Без изменений', 'Хуже'], req: 1, t: 'Как изменилось ваше самочувствие за эту неделю?' });
+    Q.push({ id: 'feelText', col: 'Самочувствие: подробно', type: 'text', req: 1, t: 'Опишите подробно, как именно изменилось ваше самочувствие', hint: 'Например: меньше вздутие по вечерам, лучше сплю, но остаётся тяжесть после ужина' });
     Q.push({ id: 'watched', col: 'Посмотрено уроков', type: 'one', o: ['Все', 'Больше половины', 'Меньше половины', 'Пока не смотрела'], req: 1, t: 'Сколько уроков этой недели удалось посмотреть?' });
     Q.push({ id: 'blockers', col: 'Что мешало', type: 'multi', when: { watched: ['Больше половины', 'Меньше половины', 'Пока не смотрела'] },
       o: ['Не хватает времени', 'Что-то непонятно в уроках', 'Плохое самочувствие', 'Технические сложности', 'Другое'].concat(w >= 3 ? ['Сложно готовить по меню'] : []),
@@ -9371,6 +9374,9 @@ const Adm = (() => {
   const fbFlagged = () => fbAll().filter(f => f.flag);
   const avgOf = (L, id) => { const v = L.map(f => +f.answers[id]).filter(x => !isNaN(x) && f0(x)); return v.length ? (v.reduce((s, x) => s + x, 0) / v.length).toFixed(1).replace('.', ',') : '—'; };
   const f0 = x => x !== null;
+  // NPS по шкале оценки: доля 9–10 минус доля 1–6 (07.12)
+  const npsOf = (L, id) => { const v = L.map(f => +f.answers[id]).filter(x => !isNaN(x) && x > 0); return v.length ? Math.round((v.filter(x => x >= 9).length - v.filter(x => x <= 6).length) / v.length * 100) : null; };
+  const avgNps = (L, id) => { const a = avgOf(L, id), n = npsOf(L, id); return a === '—' ? '—' : `<span style="white-space:nowrap">${a} <span class="nps" title="NPS: доля оценок 9–10 минус доля оценок 1–6">· NPS ${n}</span></span>`; };
   const shareOf = (L, id, val) => { const v = L.filter(f => f.answers[id]); return v.length ? Math.round(v.filter(f => String(f.answers[id]).indexOf(val) === 0).length / v.length * 100) + '%' : '—'; };
   function fbAnswersHtml(f){
     return fbQuestions(f.key).filter(q => f.answers[q.id] != null && f.answers[q.id] !== '' && !(Array.isArray(f.answers[q.id]) && !f.answers[q.id].length)).map(q =>
@@ -9384,29 +9390,34 @@ const Adm = (() => {
       : `<p class="small muted">Анкеты открываются в пятницу каждой недели. ${W(c).N} видит карточку «Оцените, как прошла неделя» на главной.</p>`);
   }
   function ratings(){
-    const k = AV.fk || 'all', p = AV.fp || 'all';
-    let L = fbAll(); if (k !== 'all') L = L.filter(f => f.key === k); if (p !== 'all') L = L.filter(f => f.c.type === p);
+    const k = AV.fk || 'all', p = AV.fp || 'all', fr = AV.fr || 'all';
+    // поток / в записи — отдельная статистика (07.12)
+    const FR = { all: () => true, live: c => !c.rec, rec: c => !!c.rec };
+    const ok = c => (p === 'all' || c.type === p) && FR[fr](c);
+    let L = fbAll().filter(f => FR[fr](f.c)); if (k !== 'all') L = L.filter(f => f.key === k); if (p !== 'all') L = L.filter(f => f.c.type === p);
     if (AV.flagOnly) L = L.filter(f => f.flag);
     const segK = (v, t) => `<button class="${k === v ? 'on' : ''}" data-a="fbk" data-v="${v}">${t}</button>`, segP = (v, t) => `<button class="${p === v ? 'on' : ''}" data-a="fbpr" data-v="${v}">${t}</button>`;
-    const rows = FB_KEYS.map(key => { const R = fbAll().filter(f => f.key === key && (p === 'all' || f.c.type === p)); const elig = C.filter(c => c.assigned && (p === 'all' || c.type === p) && Date.now() >= fbOpenAt(key, SCHED(D && D.settings))).length;
-      return `<tr><td><b>${FB_TITLE[key]}</b></td><td data-l="Ответов">${R.length}${elig ? ' из ' + elig : ''}</td><td data-l="Уроки">${avgOf(R, 'lessons')}</td><td data-l="Кураторы">${avgOf(R, 'curators')}</td><td data-l="Чат">${avgOf(R, 'chatMood')}</td><td data-l="Всё понятно">${shareOf(R, 'adapt', 'Да')}</td><td data-l="Лучше">${key === 'final' ? shareOf(R, 'chFeel', 'Заметно') : shareOf(R, 'feel', 'Лучше')}</td><td data-l="Хуже">${key === 'final' ? shareOf(R, 'chFeel', 'Хуже') : shareOf(R, 'feel', 'Хуже')}</td><td data-l="Следование">${(() => { const v = R.map(f => parseInt(f.answers.follow)).filter(x => !isNaN(x)); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) + '%' : '—'; })()}</td><td data-l="Рецепты">${avgOf(R, 'recipes')}</td></tr>`; }).join('');
-    const fin = fbAll().filter(f => f.key === 'final' && (p === 'all' || f.c.type === p)), nv = fin.map(f => +f.answers.nps).filter(x => !isNaN(x));
+    const segR = (v, t) => `<button class="${fr === v ? 'on' : ''}" data-a="fbrec" data-v="${v}">${t} · ${C.filter(c => c.assigned && FR[v](c) && (p === 'all' || c.type === p)).length}</button>`;
+    const rows = FB_KEYS.map(key => { const R = fbAll().filter(f => f.key === key && ok(f.c)); const elig = C.filter(c => c.assigned && ok(c) && Date.now() >= fbOpenAt(key, SCHED(D && D.settings))).length;
+      return `<tr><td><b>${FB_TITLE[key]}</b></td><td data-l="Ответов">${R.length}${elig ? ' из ' + elig : ''}</td><td data-l="Уроки">${avgNps(R, 'lessons')}</td><td data-l="Кураторы">${avgNps(R, 'curators')}</td><td data-l="Чат">${avgNps(R, 'chatMood')}</td><td data-l="Всё понятно">${shareOf(R, 'adapt', 'Да')}</td><td data-l="Лучше">${key === 'final' ? shareOf(R, 'chFeel', 'Заметно') : shareOf(R, 'feel', 'Лучше')}</td><td data-l="Хуже">${key === 'final' ? shareOf(R, 'chFeel', 'Хуже') : shareOf(R, 'feel', 'Хуже')}</td><td data-l="Следование">${(() => { const v = R.map(f => parseInt(f.answers.follow)).filter(x => !isNaN(x)); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) + '%' : '—'; })()}</td><td data-l="Рецепты">${avgNps(R, 'recipes')}</td></tr>`; }).join('');
+    const fin = fbAll().filter(f => f.key === 'final' && ok(f.c)), nv = fin.map(f => +f.answers.nps).filter(x => !isNaN(x));
     const nps = nv.length ? Math.round((nv.filter(x => x >= 9).length - nv.filter(x => x <= 6).length) / nv.length * 100) : null;
-    const TX = ['implemented', 'stateText', 'hard', 'best', 'ctorMiss', 'improve', 'review', 'comment'];
+    const TX = ['feelText', 'implemented', 'stateText', 'hard', 'best', 'ctorMiss', 'improve', 'review', 'comment'];
     const texts = L.filter(f => TX.some(id => f.answers[id])).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 40);
-    const TL = { implemented:'Что внедрила', stateText:'Как изменилось состояние', hard:'Что далось сложнее всего', best:'Самое полезное', ctorMiss:'Чего не хватило в конструкторе', comment:'Комментарий', improve:'Что улучшить', review:'Отзыв' };
+    const TL = { feelText:'Как изменилось самочувствие', implemented:'Что внедрила', stateText:'Как изменилось состояние', hard:'Что далось сложнее всего', best:'Самое полезное', ctorMiss:'Чего не хватило в конструкторе', comment:'Комментарий', improve:'Что улучшить', review:'Отзыв' };
     return `<div class="head"><div><h1>Оценки обучения</h1><p class="muted" style="margin:0">Анкеты открываются ученицам в пятницу каждой недели, итоговая — в последнюю неделю «Завершение».</p></div></div>
     <div class="tools" style="margin-bottom:12px"><span class="seg">${segK('all', 'Все анкеты')}${FB_KEYS.map(x => segK(x, x === 'final' ? 'Итоговая' : 'Неделя ' + FB_WEEK[x])).join('')}</span>
-      <span class="seg">${segP('all', 'Все протоколы')}${Object.keys(TYPES).map(x => segP(x, TYPES[x].name.replace(' пищеварение', '').replace('Смешанный тип', 'Смешанный'))).join('')}</span></div>
+      <span class="seg">${segP('all', 'Все протоколы')}${Object.keys(TYPES).map(x => segP(x, TYPES[x].name.replace(' пищеварение', '').replace('Смешанный тип', 'Смешанный'))).join('')}</span>
+      <span class="seg" title="Ученицы, купившие программу в записи, — отдельно от живого потока">${segR('all', 'Все')}${segR('live', 'Поток')}${segR('rec', 'В записи')}</span></div>
     <div class="grid g4" style="margin-bottom:16px">
       <div class="panel kpi"><b>${L.length}</b><span>ответов</span></div>
-      <div class="panel kpi"><b>${avgOf(L, 'lessons')}</b><span>средняя оценка уроков</span></div>
-      <div class="panel kpi"><b>${avgOf(L, 'curators')}</b><span>средняя оценка кураторов</span></div>
+      <div class="panel kpi"><b>${avgOf(L, 'lessons')}${npsOf(L, 'lessons') === null ? '' : `<small class="nps"> · NPS ${npsOf(L, 'lessons')}</small>`}</b><span>средняя оценка уроков</span></div>
+      <div class="panel kpi"><b>${avgOf(L, 'curators')}${npsOf(L, 'curators') === null ? '' : `<small class="nps"> · NPS ${npsOf(L, 'curators')}</small>`}</b><span>средняя оценка кураторов</span></div>
       <div class="panel kpi"><b>${nps === null ? '—' : nps}</b><span>индекс рекомендации (NPS)</span> <em>${nv.length} в итоговой</em></div>
     </div>
     <div class="panel" style="margin-bottom:16px"><h2><span>По неделям</span></h2><div class="tw"><table class="t"><thead><tr><th>Анкета</th><th>Ответов</th><th>Уроки</th><th>Кураторы</th><th>Чат</th><th>Всё понятно</th><th>Стало лучше</th><th>Хуже</th><th>Следование</th><th>Рецепты</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="small muted" style="margin:8px 0 0">Оценки — среднее из 10. «Всё понятно» — доля ответивших «Да, мне всё понятно» про адаптацию программы. В итоговой анкете «стало лучше» — доля «Заметно лучше» по общему самочувствию.</p></div>
-    <div class="panel" style="margin-bottom:16px"><h2><span>Сигналы для кураторов</span></h2>${fbFlagged().filter(f => (k === 'all' || f.key === k) && (p === 'all' || f.c.type === p)).map(f => `<div class="ar"><span><button class="btn lnk" data-a="open" data-id="${esc(f.c.email)}" style="padding:0">${esc(f.c.name)}</button> · ${FB_TITLE[f.key]} · ${fmtDT(f.date)}</span><b><span class="chip r">${esc(f.flag)}</span></b></div>`).join('') || '<p class="small muted">Сигналов нет: никто не отметил ухудшение самочувствия и низкие оценки.</p>'}</div>
+      <p class="small muted" style="margin:8px 0 0">Оценки — среднее из 10 и NPS: доля поставивших 9–10 минус доля поставивших 1–6 (от −100 до 100; 7–8 не учитываются). «Всё понятно» — доля ответивших «Да, мне всё понятно» про адаптацию программы. В итоговой анкете «стало лучше» — доля «Заметно лучше» по общему самочувствию.</p></div>
+    <div class="panel" style="margin-bottom:16px"><h2><span>Сигналы для кураторов</span></h2>${fbFlagged().filter(f => (k === 'all' || f.key === k) && ok(f.c)).map(f => `<div class="ar"><span><button class="btn lnk" data-a="open" data-id="${esc(f.c.email)}" style="padding:0">${esc(f.c.name)}</button> · ${FB_TITLE[f.key]} · ${fmtDT(f.date)}</span><b><span class="chip r">${esc(f.flag)}</span></b></div>`).join('') || '<p class="small muted">Сигналов нет: никто не отметил ухудшение самочувствия и низкие оценки.</p>'}</div>
     <div class="panel"><h2><span>Что пишут ученицы</span></h2>${texts.map(f => `<div style="border-top:1px solid var(--line);padding:10px 0"><p class="small muted" style="margin:0 0 4px"><button class="btn lnk" data-a="open" data-id="${esc(f.c.email)}" style="padding:0">${esc(f.c.name)}</button> · ${FB_TITLE[f.key]} · ${esc(TYPES[f.c.type] ? TYPES[f.c.type].name : '')}</p>${TX.filter(id => f.answers[id]).map(id => `<p style="margin:0 0 4px"><b>${TL[id]}${id === 'review' ? ' (' + esc(f.answers.reviewOk || '') + ')' : ''}:</b> ${esc(f.answers[id])}</p>`).join('')}</div>`).join('') || '<p class="small muted">Пока нет текстовых ответов.</p>'}</div>`;
   }
   // ── Питание: сохранённые дни из конструктора меню ──
@@ -10055,6 +10066,7 @@ const Adm = (() => {
     if (a === 'cf') { CF[b.dataset.k] = b.dataset.v; return render(true); }
     if (a === 'fbk') { AV.fk = b.dataset.v; return render(true); }
     if (a === 'fbpr') { AV.fp = b.dataset.v; return render(true); }
+    if (a === 'fbrec') { AV.fr = b.dataset.v; return render(true); }
     if (a === 'fbflag') { closeDr(); AV = { s:'ratings' }; render(); const el = [...document.querySelectorAll('#adm h2')].find(h => /Сигналы/.test(h.textContent)); if (el) el.scrollIntoView({ block:'start' }); return; }
     if (a === 'kf') { KF[b.dataset.k] = b.dataset.v; return render(true); }
     if (a === 'ktab') { KF.k = b.dataset.k; return render(true); }
