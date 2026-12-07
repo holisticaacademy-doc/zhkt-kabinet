@@ -9389,6 +9389,23 @@ const Adm = (() => {
     return fold('fbk', 'Оценки обучения', sub, c.fb.length ? c.fb.map(f => `<div style="margin-bottom:16px"><p style="margin:0 0 6px"><b>${FB_TITLE[f.key]}</b> · ${fmtDT(f.date)}${f.flag ? ` <span class="chip r">${esc(f.flag)}</span>` : ''}${f.key === 'final' ? ` <span class="chip ${f.rv === RV_OK ? 'g' : ''}">отзыв: ${f.rv === RV_OK ? 'принят' : 'на проверке'}</span>` : ''}</p><div class="ans">${fbAnswersHtml(f)}</div>${f.key === 'final' ? `<div class="row" style="margin-top:8px">${f.rv === RV_OK ? `<button class="btn sm ghost" data-a="rvNo" data-em="${esc(c.email)}">Отменить принятие отзыва</button>` : `<button class="btn sm" data-a="rvOk" data-em="${esc(c.email)}">Принять отзыв — открыть гайд «Аптечка в отпуск»</button>`}</div>` : ''}</div>`).join('')
       : `<p class="small muted">Анкеты открываются в пятницу каждой недели. ${W(c).N} видит карточку «Оцените, как прошла неделя» на главной.</p>`);
   }
+  // Сигналы для кураторов (07.12): одна строка на клиентку — по её последней заполненной анкете; тариф, куратор, фильтры по тарифу и куратору
+  function sigPanel(k, ok){
+    const st = AV.sgt || 'all', sc = AV.sgc || 'all';
+    const TF = { all: () => true, gen: c => c.tariff !== TARIFF_IND && !c.rec, ind: c => c.tariff === TARIFF_IND, rec: c => !!c.rec };
+    const CF2 = c => sc === 'all' || (sc === 'none' ? !c.cur : c.cur === sc);
+    const last = {}; fbAll().filter(f => (k === 'all' || f.key === k) && ok(f.c)).forEach(f => { const e = f.c.email, t = Date.parse(f.date) || 0; if (!last[e] || t > last[e].t) last[e] = { t, f }; });
+    const base = Object.values(last).map(x => x.f).filter(f => f.flag);
+    const list = base.filter(f => TF[st](f.c) && CF2(f.c)).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+    const seg = (v, t) => `<button class="${st === v ? 'on' : ''}" data-a="sgt" data-v="${v}">${t} · ${base.filter(f => TF[v](f.c) && CF2(f.c)).length}</button>`;
+    const curs = curators(), cnt = v => base.filter(f => TF[st](f.c) && (v === 'none' ? !f.c.cur : f.c.cur === v)).length;
+    const tarChip = c => c.rec ? '<span class="chip rec">в записи</span>' : c.tariff === TARIFF_IND ? '<span class="chip m">инд.</span>' : '<span class="chip g">общий</span>';
+    return `<div class="panel" style="margin-bottom:16px"><h2><span>Сигналы для кураторов</span><span class="small muted">${list.length}</span></h2>
+      <p class="small muted" style="margin:-4px 0 10px">Одна строка на клиентку — по её последней заполненной анкете${k === 'all' ? '' : ' этой недели'}. Если в последней анкете сигнала нет, клиентки здесь нет.</p>
+      <div class="tools" style="margin-bottom:8px"><span class="seg">${seg('all', 'Все тарифы')}${seg('gen', 'Общий')}${seg('ind', 'Индивидуальный')}${seg('rec', 'В записи')}</span>
+        <select class="inp" id="sgCur" style="min-height:38px;width:auto"><option value="all">Все кураторы · ${base.filter(f => TF[st](f.c)).length}</option>${curs.map(u => `<option value="${esc(u.email)}" ${sc === u.email ? 'selected' : ''}>${esc(u.name)} · ${cnt(u.email)}</option>`).join('')}<option value="none" ${sc === 'none' ? 'selected' : ''}>Без куратора · ${cnt('none')}</option></select></div>
+      ${list.map(f => `<div class="ar"><span><button class="btn lnk" data-a="open" data-id="${esc(f.c.email)}" style="padding:0">${esc(f.c.name)}</button> ${tarChip(f.c)} ${curChip(f.c)} <span class="muted">· ${FB_TITLE[f.key]} · ${fmtDT(f.date)}</span></span><b><span class="chip r">${esc(f.flag)}</span></b></div>`).join('') || '<p class="small muted">Сигналов нет по выбранным фильтрам.</p>'}</div>`;
+  }
   function ratings(){
     const k = AV.fk || 'all', p = AV.fp || 'all', fr = AV.fr || 'all';
     // поток / в записи — отдельная статистика (07.12)
@@ -9417,7 +9434,7 @@ const Adm = (() => {
     </div>
     <div class="panel" style="margin-bottom:16px"><h2><span>По неделям</span></h2><div class="tw"><table class="t"><thead><tr><th>Анкета</th><th>Ответов</th><th>Уроки</th><th>Кураторы</th><th>Чат</th><th>Всё понятно</th><th>Стало лучше</th><th>Хуже</th><th>Следование</th><th>Рецепты</th></tr></thead><tbody>${rows}</tbody></table></div>
       <p class="small muted" style="margin:8px 0 0">Оценки — среднее из 10 и NPS: доля поставивших 9–10 минус доля поставивших 1–6 (от −100 до 100; 7–8 не учитываются). «Всё понятно» — доля ответивших «Да, мне всё понятно» про адаптацию программы. В итоговой анкете «стало лучше» — доля «Заметно лучше» по общему самочувствию.</p></div>
-    <div class="panel" style="margin-bottom:16px"><h2><span>Сигналы для кураторов</span></h2>${fbFlagged().filter(f => (k === 'all' || f.key === k) && ok(f.c)).map(f => `<div class="ar"><span><button class="btn lnk" data-a="open" data-id="${esc(f.c.email)}" style="padding:0">${esc(f.c.name)}</button> · ${FB_TITLE[f.key]} · ${fmtDT(f.date)}</span><b><span class="chip r">${esc(f.flag)}</span></b></div>`).join('') || '<p class="small muted">Сигналов нет: никто не отметил ухудшение самочувствия и низкие оценки.</p>'}</div>
+    ${sigPanel(k, ok)}
     <div class="panel"><h2><span>Что пишут ученицы</span></h2>${texts.map(f => `<div style="border-top:1px solid var(--line);padding:10px 0"><p class="small muted" style="margin:0 0 4px"><button class="btn lnk" data-a="open" data-id="${esc(f.c.email)}" style="padding:0">${esc(f.c.name)}</button> · ${FB_TITLE[f.key]} · ${esc(TYPES[f.c.type] ? TYPES[f.c.type].name : '')}</p>${TX.filter(id => f.answers[id]).map(id => `<p style="margin:0 0 4px"><b>${TL[id]}${id === 'review' ? ' (' + esc(f.answers.reviewOk || '') + ')' : ''}:</b> ${esc(f.answers[id])}</p>`).join('')}</div>`).join('') || '<p class="small muted">Пока нет текстовых ответов.</p>'}</div>`;
   }
   // ── Питание: сохранённые дни из конструктора меню ──
@@ -10067,6 +10084,7 @@ const Adm = (() => {
     if (a === 'fbk') { AV.fk = b.dataset.v; return render(true); }
     if (a === 'fbpr') { AV.fp = b.dataset.v; return render(true); }
     if (a === 'fbrec') { AV.fr = b.dataset.v; return render(true); }
+    if (a === 'sgt') { AV.sgt = b.dataset.v; return render(true); }
     if (a === 'fbflag') { closeDr(); AV = { s:'ratings' }; render(); const el = [...document.querySelectorAll('#adm h2')].find(h => /Сигналы/.test(h.textContent)); if (el) el.scrollIntoView({ block:'start' }); return; }
     if (a === 'kf') { KF[b.dataset.k] = b.dataset.v; return render(true); }
     if (a === 'ktab') { KF.k = b.dataset.k; return render(true); }
@@ -10203,6 +10221,7 @@ const Adm = (() => {
     if (e.target.id === 'gc-photo') return gcPhotoPick(e.target, AV.t || 'slow', () => render(true));
     if (['dgT','dgW','dgD'].includes(e.target.id)) { const v = e.target.value; if (e.target.id === 'dgT') AV.dgt = v; else if (e.target.id === 'dgW') AV.dgw = v; else AV.dgd = +v; AV.dgText = undefined; return render(true); }
     if (e.target.id === 'adm-chat-file') return admAddFiles(e.target.files);
+    if (e.target.id === 'sgCur') { AV.sgc = e.target.value || 'all'; return render(true); }
     if (e.target.id === 'curF') { CF.cur = e.target.value || 'all'; LS.set('hz_curf', CF.cur); return render(true); }
     if (e.target.id === 'adm-tongue' && AV.s === 'client') { const c = C.find(x => x.email === AV.id), f = e.target.files && e.target.files[0]; e.target.value = ''; if (!c || !f) return; if (!/^image\//.test(f.type || '') && !/\.heic$/i.test(f.name)) return toast('Нужна картинка: JPG, PNG или HEIC'); return gcShrink(f).then(d => tongueSet(c, { photo:d })).catch(err => toast(err.message || err)); }
     if (e.target.id === 'fmtSel' && AV.s === 'client') { const c = C.find(x => x.email === AV.id), rec = e.target.value === 'rec';
