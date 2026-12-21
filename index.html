@@ -4213,7 +4213,7 @@ LTEXT.st5 = function(){
 <li>Заполнит тест-диагностику по итогу программы — «Ваша точка Б».</li>
 <li>Прокомментирует свои результаты в свободной форме: с каким запросом пришли на программу, как её проходили (что было новым, что использовали, было ли комфортно, что вызвало особый интерес) и что изменилось в самочувствии.</li>
 </ol>
-<p>Куратор прочитает ваш отзыв и примет его — после этого гайд откроется в кабинете, в разделе «Завершение».</p>
+<p>Гайд откроется сразу после отправки анкеты — здесь и в разделе «Завершение».</p>
 </div>
 <div class="lt-side"><figure><img src="${LT_RZ}rz_gift.webp" alt="" loading="lazy"></figure></div>
 </div>
@@ -4290,7 +4290,7 @@ LTEXT.fin3 = function(){
 <li>${fw ? fw.charAt(0).toUpperCase() + fw.slice(1) : 'На завершающем вебинаре'} в прямом эфире завершающего вебинара рандомайзер выберет 5 победительниц среди принятых работ.</li>
 <li>С победительницами свяжется менеджер, чтобы оформить получение приза — возврат стоимости обучения.</li>
 </ol>
-<div class="lt-ins"><b>А подарок — точно ваш</b><p>Гайд «Аптечка в отпуск» получает каждая, кто заполнит итоговую анкету «Ваша точка Б» и прокомментирует свои результаты. Даже если в розыгрыше вы участвовать не хотите. Гайд откроется, как только куратор примет ваш отзыв.</p></div>
+<div class="lt-ins"><b>А подарок — точно ваш</b><p>Гайд «Аптечка в отпуск» получает каждая, кто заполнит итоговую анкету «Ваша точка Б» и прокомментирует свои результаты. Даже если в розыгрыше вы участвовать не хотите. Гайд откроется сразу, как только вы отправите анкету.</p></div>
 `;
 };
 
@@ -5438,9 +5438,9 @@ const untilTxt = d => d ? new Date(d + 'T12:00:00+03:00').toLocaleDateString('ru
 const STS = { none:'Нет анкеты', wait:'Ждёт подтверждения', ok:'Подтверждён' };
 const STAFF = ['админ','admin','администратор','куратор','curator'];
 const isStaff = u => !!u && STAFF.includes(String(u.role || '').trim().toLowerCase());
-const RZ_ST = { wait:'На проверке', ok:'Принято', fix:'Нужно доработать' }, RZ_GIFT = 'fin6', RV_GIFT = 'fin2', RV_OK = 'Принято';
+const RZ_ST = { wait:'На проверке', ok:'Принято', fix:'Нужно доработать' }, RZ_GIFT = 'fin6', RV_GIFT = 'fin2', RV_OK = 'Принято', RV_NO = 'Снято', RV_AUTO = 'Автоматически';
 const raffleOk = () => U.preview || isStaff(S.user) || !!(S.user && S.user.raffle && S.user.raffle.status === RZ_ST.ok);
-const reviewOk = () => U.preview || isStaff(S.user) || !!(S.user && S.user.reviewOk);   // гайд «Аптечка в отпуск» — после принятия итогового отзыва
+const reviewOk = () => U.preview || isStaff(S.user) || !!(S.user && S.user.reviewOk);   // гайд «Аптечка в отпуск» — сразу после отправки итоговой анкеты (21.12), если куратор не снял
 const giftLocked = l => (l.id === RZ_GIFT && !raffleOk()) || (l.id === RV_GIFT && !reviewOk());
 const NOT_PAID = 'На данный email не оформлена покупка курса. Проверьте адрес или напишите куратору.';
 const DAY = 864e5;
@@ -5823,7 +5823,7 @@ const Demo = (() => {
       const fam=(load().family||{})[st['Email']]; if(fam&&!q&&!isStaff({role:st['Роль']})&&(!st['Статус']||st['Статус']===STS.none)) u.family={date:fam.date, photo:!!fam.photo};
       const closed=u.access.closed&&!isStaff({role:st['Роль']});
       const lk=closed?{}:Object.assign({},load().lessons); if(!isStaff({role:st['Роль']})&&!(u.raffle&&u.raffle.status===RZ_ST.ok)) delete lk[RZ_GIFT];
-      const fr=(load().feedback||[]).find(f=>f.email===st['Email'].toLowerCase()&&f.key==='final'); u.reviewOk=!!(fr&&fr.rv===RV_OK); if(!isStaff({role:st['Роль']})&&!u.reviewOk) delete lk[RV_GIFT];
+      const fr=(load().feedback||[]).find(f=>f.email===st['Email'].toLowerCase()&&f.key==='final'); u.reviewOk=!!(fr&&fr.rv!==RV_NO); if(!isStaff({role:st['Роль']})&&!u.reviewOk) delete lk[RV_GIFT];
       return {user:u, quiz:q, state:parse(st['Прогресс']), lessons:lk, messages:msgsOf(st['Email']), settings:load().settings, feedback:Object.fromEntries((load().feedback||[]).filter(f=>f.email===st['Email'].toLowerCase()).map(f=>[f.key,f.date]))}; },
     saveProfile({token,profile}){ const st=auth(token), d=profile||{}, cur=parse(st['Профиль'])||{};
       const t=(v,n)=>String(v==null?'':v).trim().slice(0,n||80), num=(v,lo,hi)=>{ const x=Number(String(v||'').replace(',','.')); return x>=lo&&x<=hi?Math.round(x*10)/10:''; };
@@ -5835,7 +5835,7 @@ const Demo = (() => {
       st['Имя']=name; st['Профиль']=JSON.stringify(out); log(st['Email'],'profile',''); return {profile:out,name}; },
     feedbackSubmit({token,key,answers}){ const st=auth(token); if(!FB_KEYS.includes(key)) throw new Error('Неизвестная анкета'); const a=answers||{};
       fbQuestions(key).forEach(q=>{ if(q.req&&fbVisible(q,a)&&!a[q.id]) throw new Error('Ответьте на все обязательные вопросы'); });
-      const db=load(); db.feedback=(db.feedback||[]).filter(f=>!(f.email===st['Email'].toLowerCase()&&f.key===key)); db.feedback.push({email:st['Email'].toLowerCase(),key,date:now(),answers:a,flag:fbFlag(key,a),protocol:st['Протокол итог']||''}); log(st['Email'],'feedback',FB_TITLE[key]); return {}; },
+      const db=load(); db.feedback=(db.feedback||[]).filter(f=>!(f.email===st['Email'].toLowerCase()&&f.key===key)); db.feedback.push(Object.assign({email:st['Email'].toLowerCase(),key,date:now(),answers:a,flag:fbFlag(key,a),protocol:st['Протокол итог']||''}, key==='final' ? {rv:RV_OK,rvBy:RV_AUTO,rvAt:now()} : {})); log(st['Email'],'feedback',FB_TITLE[key]); return {}; },
     assignCurator({token,email,curator}){ const a=adminAuth(token), st=find(email); if(!st) throw new Error('Ученица не найдена');
       if(curator){ const c=find(curator); if(!c||!isStaff({role:c['Роль']})) throw new Error('Куратор не найден'); }
       st['Закреплён за']=curator||''; log(email,'curator',curator?(curator===a['Email']?'закреплена за ':'назначен куратор ')+curator:'откреплена'); return {}; },
@@ -5899,7 +5899,7 @@ const Demo = (() => {
     raffleReview({token,email,status,comment}){ const a=adminAuth(token), r=(load().raffle||{})[email]; if(!r) throw new Error('Работа не найдена'); const cm=String(comment||'').trim();
       if(status==='fix'&&!cm) throw new Error('Напишите, что нужно доработать — ученица увидит комментарий'); Object.assign(r,{status:status==='ok'?RZ_ST.ok:status==='fix'?RZ_ST.fix:RZ_ST.wait,comment:cm,by:a['Имя']||a['Email'],rat:now()}); log(email,'raffle_review',r.status); return {}; },
     reviewAccept({token,email,ok}){ const a=adminAuth(token), f=(load().feedback||[]).find(x=>x.email===String(email).toLowerCase()&&x.key==='final'); if(!f) throw new Error('Итоговая анкета не найдена');
-      Object.assign(f,{rv:ok?RV_OK:'',rvBy:ok?(a['Имя']||a['Email']):'',rvAt:ok?now():''}); log(email,'review_accept',ok?RV_OK:'сброшено'); return {}; },
+      Object.assign(f,{rv:ok?RV_OK:RV_NO,rvBy:ok?(a['Имя']||a['Email']):'',rvAt:ok?now():''}); log(email,'review_accept',ok?RV_OK:'снято — гайд закрыт'); return {}; },
     setHold({token,email,hold}){ const me=adminAuth(token); if(!/^(админ|admin|администратор)$/i.test(String(me['Роль']||'').trim())) throw new Error('Раздел доступен только администратору'); const st=find(email); if(!st) throw new Error('Ученица не найдена');
       const h=hold||{}, by=me['Имя']||me['Email'], dt=/^\d{4}-\d{2}-\d{2}$/, fz=(h.fz||[]).filter(f=>f&&dt.test(f.from)&&dt.test(f.to)&&f.to>=f.from).slice(0,20).map(f=>({from:f.from,to:f.to,by:f.by||by,at:f.at||now()}));
       const v={block:h.block?{note:String(h.block.note||'').slice(0,300),by:h.block.by||by,at:h.block.at||now()}:null,fz}; const empty=!v.block&&!fz.length;
@@ -5909,7 +5909,7 @@ const Demo = (() => {
     setEarly({token,email,early}){ const me=adminAuth(token); if(!/^(админ|admin|администратор)$/i.test(String(me['Роль']||'').trim())) throw new Error('Открывать досрочно может только администратор'); const st=find(email);
       const e=early||{}, int=(x,a,b)=>{ x=Math.floor(+x||0); return x>=a&&x<=b?x:0; }, v={wk:int(e.wk,1,5),menu:int(e.menu,3,5),ids:(e.ids||[]).map(String).filter(x=>!EARLY_NO.includes(x)).slice(0,60),by:me['Имя']||me['Email'],at:now()};
       const empty=!v.wk&&!v.menu&&!v.ids.length; st['Досрочно']=empty?'':JSON.stringify(v); log(email,'early',empty?'по расписанию':'досрочно'); return {early:empty?null:v}; },
-    setFormat({token,email,rec}){ adminAuth(token); const st=find(email); st['Формат']=rec?FMT_REC:''; log(email,'format',st['Формат']||'Поток'); return {}; },
+    setFormat({token,email,rec}){ adminAuth(token); const st=find(email); st['Формат']=rec?FMT_REC:''; if(rec&&!st['Свой старт']){ const s0=load().settings.start, d=new Date(Math.max(Date.now(), s0?new Date(s0).getTime():0)); st['Свой старт']=String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+d.getFullYear(); } log(email,'format',st['Формат']||'Поток'); return {}; },
     setTariff({token,email,tariff}){ adminAuth(token); const st=find(email); st['Тариф']=tariff===TARIFF_IND?TARIFF_IND:'Общий'; log(email,'tariff',st['Тариф']); return {cur: st['Тариф']===TARIFF_IND ? demoAutoCur(st) : ''}; },
     syncPaid({token}){ adminAuth(token); const db=load(), res={added:0,upgraded:0,assigned:[]};
       db.paid.forEach(p=>{ const st=find(p.email); if(!st){ db.students.push({'Email':p.email,'Имя':p.name,'Роль':'ученик','Статус':STS.none,'Тариф':p.tariff===TARIFF_IND?TARIFF_IND:'Общий'}); log(p.email,'added_from_getcourse',p.tariff||''); res.added++; }
@@ -6117,6 +6117,7 @@ function fbOkView(){
   return `<div class="card" style="margin-top:22px;text-align:center"><div style="font-size:40px;line-height:1">${fin ? '🎉' : '💚'}</div>
   <h1 style="margin:10px 0 8px">${fin ? 'Спасибо, что прошли программу!' : 'Спасибо за ответы!'}</h1>
   <p class="muted" style="margin:0 0 16px">${fin ? 'Ваша обратная связь очень ценна для нас. Берегите привычки, которые вы выстроили, — они продолжат работать на вас.' : 'Кураторы посмотрят ответы. Если что-то беспокоит — напишите им, не дожидаясь следующей недели.'}</p>
+  ${fin && reviewOk() ? `<div class="formok" style="text-align:left">${I.check}<span><b>Подарок открыт</b><small>Гайд «Аптечка в отпуск» — ваш. Он также лежит в разделе «Завершение».</small></span></div><button class="btn mag full" data-a="open" data-id="${RV_GIFT}" style="margin-bottom:8px">Открыть гайд «Аптечка в отпуск»</button>` : ''}
   ${more.length ? `<button class="btn full" data-a="fb" data-k="${more[0]}" style="margin-bottom:8px">Заполнить ещё одну анкету</button>` : ''}
   <button class="btn ${more.length ? 'ghost ' : ''}full" data-a="home">На главную</button></div>`;
 }
@@ -6127,7 +6128,7 @@ async function fbSend(){
   if (U.preview) return toast('В режиме просмотра анкета не отправляется');
   const clean = {}; fbQuestions(k).forEach(q => { if (fbVisible(q, a) && a[q.id] != null && a[q.id] !== '') clean[q.id] = a[q.id]; });
   V.busy = true; render();
-  try { await api('feedbackSubmit', { token:S.token, key:k, answers:clean }); U.fb = U.fb || {}; U.fb[k] = new Date().toISOString(); LS.del('hz_fb_' + k); hist.pop(); V = { s:'fbok', k }; render(); window.scrollTo(0,0); }
+  try { await api('feedbackSubmit', { token:S.token, key:k, answers:clean }); U.fb = U.fb || {}; U.fb[k] = new Date().toISOString(); LS.del('hz_fb_' + k); if (k === 'final' && !U.preview) { try { await loadMe(); } catch (e) {} } hist.pop(); V = { s:'fbok', k }; render(); window.scrollTo(0,0); }
   catch (e) { V.busy = false; render(); toast(e.message); }
 }
 function logout(){
@@ -6914,8 +6915,8 @@ function lessonExtra(x){
     const key = /после программы|точка Б/i.test(t) ? 'final' : 'w' + x.w;
     const opened = fbOpen(key), done = fbDone()[key];
     if (key === 'final' && done) out.push(reviewOk()
-      ? `<div class="formok">${I.check}<span><b>Куратор принял ваш отзыв</b><small>Подарок открыт — гайд «Аптечка в отпуск».</small></span></div><button class="btn full" data-a="open" data-id="${RV_GIFT}" style="margin:0 0 12px">Открыть гайд «Аптечка в отпуск»</button>`
-      : `<div class="rz-st wait"><b>Отзыв на проверке</b><small>Куратор прочитает вашу итоговую анкету и примет отзыв — после этого здесь и в разделе «Завершение» откроется гайд «Аптечка в отпуск».</small></div>`);
+      ? `<div class="formok">${I.check}<span><b>Спасибо за ваш отзыв!</b><small>Подарок открыт — гайд «Аптечка в отпуск».</small></span></div><button class="btn full" data-a="open" data-id="${RV_GIFT}" style="margin:0 0 12px">Открыть гайд «Аптечка в отпуск»</button>`
+      : `<div class="rz-st wait"><b>Гайд пока закрыт</b><small>Куратор хочет уточнить ваш отзыв и напишет вам. После этого здесь и в разделе «Завершение» откроется гайд «Аптечка в отпуск».</small></div>`);
     else out.push(`<div class="card alt"><p style="margin:0 0 10px"><b>${done ? 'Спасибо, анкета уже заполнена.' : opened ? 'Анкета обратной связи открыта.' : 'Анкета откроется ' + whenTxt(fbOpenAt(key, SCHED())) + '.'}</b> Пара минут — и мы поймём, как поддержать вас лучше.</p>${opened && !done ? `<button class="btn full" data-a="fb" data-k="${key}">Заполнить анкету</button>` : ''}</div>`);
   }
   if (x.d === 'Трекер') out.push(`<div class="card alt"><p style="margin:0 0 10px">Трекер недели теперь интерактивный: отмечайте действия прямо в кабинете — прогресс сохранится. Файл для печати — ниже.</p><button class="btn full" data-a="tracker">Открыть трекер</button></div>`);
@@ -7460,7 +7461,7 @@ function lessonNav(x){
     if (!l) return '<span></span>';
     const lab = dir === 'prev' ? 'Предыдущий урок' : 'Следующий урок';
     const arrow = `<span class="ln-ar">${dir === 'prev' ? '←' : '→'}</span>`;
-    if (!lessonOpen(l)) return `<div class="lnav-b ${dir} off" aria-disabled="true">${dir === 'prev' ? arrow : ''}<span class="ln-tx"><small>${lab} · ${giftLocked(l) ? (l.id === RV_GIFT ? 'после проверки итогового отзыва' : 'после проверки работы на розыгрыш') : 'откроется ' + whenTxt(lessonOpenAt(l))}</small><b>${esc(l.t)}</b></span>${dir === 'next' ? arrow : ''}</div>`;
+    if (!lessonOpen(l)) return `<div class="lnav-b ${dir} off" aria-disabled="true">${dir === 'prev' ? arrow : ''}<span class="ln-tx"><small>${lab} · ${giftLocked(l) ? (l.id === RV_GIFT ? 'после итоговой анкеты' : 'после проверки работы на розыгрыш') : 'откроется ' + whenTxt(lessonOpenAt(l))}</small><b>${esc(l.t)}</b></span>${dir === 'next' ? arrow : ''}</div>`;
     return `<button class="lnav-b ${dir}" data-a="lnav" data-id="${l.id}">${dir === 'prev' ? arrow : ''}<span class="ln-tx"><small>${lab}${l.w !== x.w ? ' · ' + esc(WEEKSHORT[l.w]) : ''}</small><b>${esc(l.t)}</b></span>${dir === 'next' ? arrow : ''}</button>`;
   };
   return `<nav class="lnav" aria-label="Переход между уроками">${one(p, 'prev')}${one(n, 'next')}</nav>`;
@@ -7474,7 +7475,7 @@ function item(){
     spices:[uMale() ? 'Добавил в рацион' : 'Добавила в рацион','В рационе'], phyto:[uMale() ? 'Обсудил с врачом, принимаю' : 'Обсудила с врачом, принимаю','Принимаю'] }[k];
   const btn = `<button class="btn full ${d ? 'ghost' : ''}" data-a="toggle" data-id="${x.id}">${d ? I.check.replace('<svg','<svg width="18" height="18"') + ' ' + doneLbl[1] : doneLbl[0]}</button>`;
   if (k === 'lessons' && giftLocked(x) && x.id === RV_GIFT)
-    return `<h1 style="margin-top:22px">${esc(x.t)}</h1><div class="card"><p>Это подарок за итоговый отзыв. Гайд откроется, как только куратор проверит и примет ваш отзыв в итоговой анкете урока «Ваша точка Б».</p><button class="btn ghost full" data-a="open" data-id="fin1">К уроку «Ваша точка Б»</button></div>`;
+    return `<h1 style="margin-top:22px">${esc(x.t)}</h1><div class="card"><p>Это подарок за итоговый отзыв. Гайд откроется сразу после того, как вы заполните и отправите итоговую анкету в уроке «Ваша точка Б».</p><button class="btn ghost full" data-a="open" data-id="fin1">К уроку «Ваша точка Б»</button></div>`;
   if (k === 'lessons' && giftLocked(x))
     return `<h1 style="margin-top:22px">${esc(x.t)}</h1><div class="card"><p>Это подарок участникам розыгрыша. Урок откроется, как только куратор проверит и примет вашу работу в уроке «Участие в розыгрыше».</p><button class="btn ghost full" data-a="open" data-id="fin3">К уроку «Участие в розыгрыше»</button></div>`;
   if (k === 'lessons' && !lessonOpen(x))
@@ -8874,7 +8875,7 @@ const Adm = (() => {
     <button class="nav ${AV.s === 'gchats' ? 'on' : ''}" data-a="nav" data-s="gchats">${I.chs}Чаты протоколов</button>
     ${isAdmRole() ? `<button class="nav ${AV.s === 'rtime' ? 'on' : ''}" data-a="nav" data-s="rtime">${I.over}Аналитика кураторов${(() => { rtLoad(); const n = rtOpenLate(); return n ? `<span class="n warn">${n}</span>` : ''; })()}</button>` : ''}
     <button class="nav ${AV.s === 'raffle' ? 'on' : ''}" data-a="nav" data-s="raffle">${I.ck}Розыгрыш<span class="n">${rzList().filter(r => r.status === RZ_ST.wait).length}</span></button>
-    <button class="nav ${AV.s === 'reviews' ? 'on' : ''}" data-a="nav" data-s="reviews">${I.star}Итоговые отзывы<span class="n">${rvList().filter(f => f.rv !== RV_OK).length}</span></button>
+    <button class="nav ${AV.s === 'reviews' ? 'on' : ''}" data-a="nav" data-s="reviews">${I.star}Итоговые отзывы</button>
     <button class="nav ${AV.s === 'ab' ? 'on' : ''}" data-a="nav" data-s="ab">${I.over}Точка А → Б<span class="n">${C.filter(c => c.assigned && (c.fb || []).some(f => f.key === 'final')).length}</span></button>
     <button class="nav ${AV.s === 'ratings' ? 'on' : ''}" data-a="nav" data-s="ratings">${I.star}Оценки<span class="n">${fbFlagged().length}</span></button>
     <button class="nav ${AV.s === 'catalog' ? 'on' : ''}" data-a="nav" data-s="catalog">${I.cat}Материалы</button></div>
@@ -9836,18 +9837,18 @@ const Adm = (() => {
     saveAs(url, 'Статистика потока ЖКТ 4.0.csv'); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
   function reviews(){
-    const f = AV.vf || 'wait', all = rvList(), wait = all.filter(x => x.rv !== RV_OK), ok = all.filter(x => x.rv === RV_OK);
+    const f = AV.vf || 'all', all = rvList(), wait = all.filter(x => x.rv === RV_NO), ok = all.filter(x => x.rv !== RV_NO);
     const list = (f === 'wait' ? wait : f === 'ok' ? ok : all).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const dt = v => v ? new Date(v).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Moscow' }) : '';
     const TL = [['implemented','Какие рекомендации внедрила'], ['stateText','Как изменилось состояние'], ['hard','Что далось сложнее всего'], ['best','Самые полезные темы'], ['review','Отзыв о программе']];
-    return `<div class="head"><div><h1>Итоговые отзывы</h1><p class="muted" style="margin:0">Итоговая анкета «Ваша точка Б». Гайд «Аптечка в отпуск» открывается ученице только после того, как вы примете её отзыв.</p></div>
-    <span class="seg"><button class="${f === 'wait' ? 'on' : ''}" data-a="rvf" data-v="wait">На проверке · ${wait.length}</button><button class="${f === 'ok' ? 'on' : ''}" data-a="rvf" data-v="ok">Принято · ${ok.length}</button><button class="${f === 'all' ? 'on' : ''}" data-a="rvf" data-v="all">Все · ${all.length}</button></span></div>
+    return `<div class="head"><div><h1>Итоговые отзывы</h1><p class="muted" style="margin:0">Итоговая анкета «Ваша точка Б». Отзыв принимается автоматически — гайд «Аптечка в отпуск» открывается ученице сразу после отправки анкеты. Если отзыв нужно уточнить, снимите принятие — гайд закроется, пока вы не примете его снова.</p></div>
+    <span class="seg"><button class="${f === 'all' ? 'on' : ''}" data-a="rvf" data-v="all">Все · ${all.length}</button><button class="${f === 'ok' ? 'on' : ''}" data-a="rvf" data-v="ok">Гайд открыт · ${ok.length}</button><button class="${f === 'wait' ? 'on' : ''}" data-a="rvf" data-v="wait">Снято · ${wait.length}</button></span></div>
     ${list.length ? list.map(x => `<div class="panel rzc">
-      <div class="rzc-h"><button class="btn lnk" data-a="open" data-id="${esc(x.c.email)}" style="padding:0;font-size:16px"><b>${esc(x.c.name)}</b></button><span class="chip ${x.rv === RV_OK ? 'g' : ''}">${x.rv === RV_OK ? 'Принято' : 'На проверке'}</span><span class="small muted">${esc(TYPES[x.c.type] ? TYPES[x.c.type].name : '')} · ${dt(x.date)}${x.answers.reviewOk ? ' · публикация: ' + esc(x.answers.reviewOk) : ''}</span></div>
+      <div class="rzc-h"><button class="btn lnk" data-a="open" data-id="${esc(x.c.email)}" style="padding:0;font-size:16px"><b>${esc(x.c.name)}</b></button><span class="chip ${x.rv !== RV_NO ? 'g' : 'r'}">${x.rv !== RV_NO ? 'Гайд открыт' : 'Снято — гайд закрыт'}</span><span class="small muted">${esc(TYPES[x.c.type] ? TYPES[x.c.type].name : '')} · ${dt(x.date)}${x.answers.reviewOk ? ' · публикация: ' + esc(x.answers.reviewOk) : ''}</span></div>
       ${TL.filter(([k]) => x.answers[k]).map(([k, t]) => `<p class="small" style="margin:8px 0 0"><b>${t}</b></p><p class="small" style="white-space:pre-wrap;margin:2px 0 0">${esc(x.answers[k])}</p>`).join('')}
-      ${x.rvBy ? `<p class="small muted" style="margin:10px 0 0">Принял(а): ${esc(x.rvBy)}${x.rvAt ? ' · ' + dt(x.rvAt) : ''}</p>` : ''}
-      <div class="row" style="gap:8px;margin-top:10px">${x.rv === RV_OK ? `<button class="btn sm ghost" data-a="rvNo" data-em="${esc(x.c.email)}">Отменить принятие</button>` : `<button class="btn sm" data-a="rvOk" data-em="${esc(x.c.email)}">Принять отзыв — открыть гайд</button>`}</div>
-    </div>`).join('') : `<div class="panel"><p style="margin:0">${f === 'wait' ? 'Новых отзывов на проверке нет.' : 'Здесь пока пусто.'}</p></div>`}`;
+      ${x.rvBy ? `<p class="small muted" style="margin:10px 0 0">${x.rvBy === RV_AUTO ? 'Принято автоматически' : 'Принял(а): ' + esc(x.rvBy)}${x.rvAt ? ' · ' + dt(x.rvAt) : ''}</p>` : ''}
+      <div class="row" style="gap:8px;margin-top:10px">${x.rv !== RV_NO ? `<button class="btn sm ghost" data-a="rvNo" data-em="${esc(x.c.email)}">Снять принятие — закрыть гайд</button>` : `<button class="btn sm" data-a="rvOk" data-em="${esc(x.c.email)}">Принять отзыв — открыть гайд</button>`}</div>
+    </div>`).join('') : `<div class="panel"><p style="margin:0">${f === 'wait' ? 'Снятых отзывов нет.' : 'Здесь пока пусто.'}</p></div>`}`;
   }
   function raffle(){
     const f = AV.rf || 'wait', all = rzList(), cnt = st => all.filter(r => r.status === st).length;
@@ -10067,7 +10068,7 @@ const Adm = (() => {
     if (a === 'navcur') { CF.cur = b.dataset.v; LS.set('hz_curf', CF.cur); CF.st = 'all'; AV = { s:'clients' }; render(); return window.scrollTo(0,0); }
     if (a === 'rzf') { AV.rf = b.dataset.v; return render(); }
     if (a === 'rvf') { AV.vf = b.dataset.v; return render(); }
-    if (a === 'rvOk' || a === 'rvNo') return act(() => api('reviewAccept', { token:S.token, email:b.dataset.em, ok: a === 'rvOk' }), a === 'rvOk' ? `Отзыв принят — гайд открыт ${Wem(b.dataset.em).d}` : 'Принятие отменено');
+    if (a === 'rvOk' || a === 'rvNo') return act(() => api('reviewAccept', { token:S.token, email:b.dataset.em, ok: a === 'rvOk' }), a === 'rvOk' ? `Отзыв принят — гайд открыт ${Wem(b.dataset.em).d}` : 'Принятие снято — гайд закрыт');
     if (a === 'rzOk' || a === 'rzFix' || a === 'rzWait') { const t = document.getElementById('rzc-' + b.dataset.i);
       return act(() => api('raffleReview', { token:S.token, email:t.dataset.em, status: a === 'rzOk' ? 'ok' : a === 'rzFix' ? 'fix' : 'wait', comment:t.value }), a === 'rzOk' ? 'Работа принята' : a === 'rzFix' ? 'Работа возвращена на доработку' : 'Статус сброшен'); }
     if (a === 'navq') { CF.st = b.dataset.st; if (['review','photo','ai','red'].includes(CF.st)) CF.sort = 'wt'; CF.type = 'all'; CF.mk = 'all'; CF.q = ''; AV = { s:'clients' }; render(); return window.scrollTo(0,0); }
