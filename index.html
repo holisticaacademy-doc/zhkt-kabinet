@@ -1995,6 +1995,14 @@ body.chfull-on{overflow:hidden}
 .stg .wkr{grid-template-columns:minmax(0,1.5fr) minmax(50px,1fr) auto;gap:10px}.stg .wkr span:last-child{white-space:nowrap;min-width:64px}.stg .wkr span:first-child{line-height:1.3}
 .nps{color:#9E007E;font-weight:600;white-space:nowrap;font-size:.92em}.kpi b small.nps{font-size:.55em}
 
+/* Розыгрыш и итоговые отзывы: карточки отделены друг от друга, слева полоса статуса; чип согласия на отзыв (25.12) */
+.panel.rzc{margin-bottom:18px;border:1px solid #cfe0d6;border-left:5px solid #cfe0d6;box-shadow:0 2px 10px rgba(23,63,53,.06)}
+.panel.rzc.st-ok{border-left-color:#7cc04b}.panel.rzc.st-fix{border-left-color:#9e007e}.panel.rzc.st-wait{border-left-color:#e3a33b}
+.chip.cs-y{background:#e3f2ea;border-color:#7cc04b;color:#173f35;font-weight:600}
+.chip.cs-a{background:#fbf1e4;border-color:#e3a33b;color:#6b4a12;font-weight:600}
+.chip.cs-no{background:#9e007e;border-color:#9e007e;color:#fff;font-weight:600}
+.chip.cs-n{background:transparent;border-color:var(--line);color:var(--grey)}
+
 /* ── дополнения платформы ── */
 [hidden]{display:none!important}
 .side .role b{display:block;font-size:13px;margin-bottom:2px}
@@ -8737,9 +8745,10 @@ const Adm = (() => {
   function build(d){
     const map = {}, evs = {};
     // если email встречается в «Учениках» несколько раз — берём ПЕРВУЮ строку: с ней работает сервер (назначение протокола, вход, прогресс)
-    (d.students || []).forEach(s => { const e = String(s['Email']).trim().toLowerCase(); if (map[e]) map[e].dups = (map[e].dups || 1) + 1; else map[e] = { row:s }; });
-    (d.paid || []).forEach(p => { const e = String(p.email || '').trim().toLowerCase(); if (e && !map[e]) map[e] = { paidOnly:true, name:p.name, tariff:p.tariff, rec:!!p.rec }; });
-    const upgPaid = {}; (d.paid || []).forEach(p => { const e = String(p.email || '').trim().toLowerCase(); if (e && p.upg) upgPaid[e] = 1; });
+    const nE = x => String(x || '').replace(/[\s\u00A0\u200B-\u200D\u2060\uFEFF]/g, '').replace(/^mailto:/i, '').toLowerCase();
+    (d.students || []).forEach(s => { const e = nE(s['Email']); if (map[e]) map[e].dups = (map[e].dups || 1) + 1; else map[e] = { row:s }; });
+    (d.paid || []).forEach(p => { const e = nE(p.email); if (e && !map[e]) map[e] = { paidOnly:true, name:p.name, tariff:p.tariff, rec:!!p.rec }; });
+    const upgPaid = {}; (d.paid || []).forEach(p => { const e = nE(p.email); if (e && p.upg) upgPaid[e] = 1; });
     (d.events || []).forEach(x => { const e = String(x['Email']).toLowerCase(); (evs[e] = evs[e] || []).push(x); });
     const msgs = {}; (d.messages || []).forEach(m => { (msgs[m.email] = msgs[m.email] || []).push(m); });
     const fbs = {}; (d.feedback || []).forEach(f => { const e = String(f.email || '').toLowerCase(); (fbs[e] = fbs[e] || []).push(f); });
@@ -9100,14 +9109,16 @@ const Adm = (() => {
 
   // ── клиенты ──
   function clients(){
-    const q = CF.q.toLowerCase();
-    let list = C.filter(c => !q || c.name.toLowerCase().includes(q) || c.email.includes(q));
+    const q = CF.q.toLowerCase().replace(/[\u00A0\u200B-\u200D\u2060\uFEFF]/g, '').trim(), qe = q.replace(/\s/g, '');
+    // поиск по имени или почте идёт по ВСЕМ клиентам: фильтры куратора, типа, статуса и отметок не мешают найти человека (25.12)
+    let list = C.filter(c => !q || c.name.toLowerCase().includes(q) || c.email.includes(qe));
+    const srch = !!q;
     const ST = { all: () => true, review: c => ['review','photo'].includes(flowOf(c)), photo: c => flowOf(c) === 'photo', ai: c => flowOf(c) !== 'assigned' && aiOpen(c),
       ind: c => c.tariff === TARIFF_IND, upg: c => !!c.upg, ibs: c => !!ibsOf(c), rec: c => c.rec, edited: c => ovCount(c), closed: c => !c.paidOnly && closedC(c), ext: extC, red: needDoc,
       idle: c => c.assigned && c.last !== null && c.last >= 5, noform: c => !c.filled, asg: c => c.assigned };
-    list = curFilter(list);
-    if (CF.type !== 'all') list = list.filter(c => c.filled && c.type === CF.type);
-    const base = list; list = list.filter(ST[CF.st] || ST.all);
+    if (!srch) list = curFilter(list);
+    if (!srch && CF.type !== 'all') list = list.filter(c => c.filled && c.type === CF.type);
+    const base = list; if (!srch) list = list.filter(ST[CF.st] || ST.all);
     if (/^wt/.test(CF.sort)) { const d = CF.sort === 'wt-' ? -1 : 1;
       list = list.slice().sort((a, b) => { const x = asgWaitMs(a), y = asgWaitMs(b); if ((x < 0) !== (y < 0)) return x < 0 ? 1 : -1; return d * (y - x) || stRank(a) - stRank(b) || (b.lastAt || '').localeCompare(a.lastAt || ''); }); }
     else if (CF.sort) { const d = CF.sort.endsWith('-') ? -1 : 1, R = CF.sort.startsWith('mk') ? mkRank : stRank;
@@ -9115,12 +9126,12 @@ const Adm = (() => {
     const segN = (v, t) => `<button class="${CF.st === v ? 'on' : ''}" data-a="cf" data-k="st" data-v="${v}">${t} <span class="sn">${base.filter(ST[v]).length}</span></button>`;
     const MK = { none: c => c.filled && !c.paidOnly && !c.marks.length, noform: c => noFormInd(c) };
     MARKS.forEach(m => { MK[m.k] = c => c.marks.includes(m.t); });
-    const mkBase = list; if (CF.mk && CF.mk !== 'all' && MK[CF.mk]) list = list.filter(MK[CF.mk]);
+    const mkBase = list; if (!srch && CF.mk && CF.mk !== 'all' && MK[CF.mk]) list = list.filter(MK[CF.mk]);
     const mkOpt = (v, t) => `<option value="${v}" ${CF.mk === v ? 'selected' : ''}>${t} (${v === 'all' ? mkBase.length : mkBase.filter(MK[v]).length})</option>`;
     const mkSel = `<label class="small muted mkf">Отметка куратора: <select id="mkF" class="sel">${mkOpt('all','все')}${mkOpt('none','без отметок — ещё не смотрела')}${mkOpt('noform','инд. без опросника')}${MARKS.map(m => mkOpt(m.k, m.t)).join('')}</select></label>`;
     const seg = (k, v, t) => `<button class="${CF[k] === v ? 'on' : ''}" data-a="cf" data-k="${k}" data-v="${v}">${t}</button>`;
     return `<div class="head"><div><h1>${CF.st === 'review' ? 'Проверка назначений' : 'Клиенты'}</h1><p class="muted" style="margin:0">Нажмите на строку, чтобы открыть карточку</p></div><span class="row" style="gap:8px;flex-wrap:wrap">${CF.st === 'ibs' ? `<button class="btn ghost" data-a="ibsCsv" title="Все с диагнозом СРК и похожие по анкете (с учётом фильтра по куратору)">Скачать список СРК (CSV)</button>` : ''}<button class="btn ghost" data-a="syncPaid" title="Новые оплаты из листа «Оплатили (GetCourse)», тарифы и распределение индивидуального тарифа по кураторам">Подтянуть оплаты</button><button class="btn ghost" data-a="addOpen">+ Добавить учениц</button></span></div>
-    <div class="tools"><input class="inp" id="cq" placeholder="Имя или email" value="${esc(CF.q)}" style="flex:1 1 220px">
+    <div class="tools"><input class="inp" id="cq" placeholder="Имя или email" value="${esc(CF.q)}" style="flex:1 1 220px">${srch ? `<span class="small muted" style="flex-basis:100%">Поиск идёт по всем клиентам — фильтры куратора, типа и статуса не учитываются.</span>` : ''}
       <span class="seg">${segN('all','Все')}${segN('review','Ждут проверки')}${segN('photo','Нет фото языка')}${segN('ai','Расхождение с ИИ')}${segN('ind','Индивидуальный')}${segN('upg','Перешли на индивидуальный')}${segN('ibs','СРК')}${segN('rec','В записи')}${segN('edited','С правками')}${segN('closed','Доступ закрыт')}${segN('ext','Продлили')}${segN('red','Нужен врач')}${segN('idle','Давно не заходят')}${segN('noform','Без анкеты')}${segN('asg','Назначен протокол')}</span>
       <span class="seg">${seg('type','all','Все типы')}${Object.keys(TYPES).map(k => seg('type', k, TYPES[k].short)).join('')}</span>
       ${curSeg()}${mkSel}</div>
@@ -9130,7 +9141,7 @@ const Adm = (() => {
       <td>${c.filled && c.type ? `<span class="chip">${TYPES[c.type].short}</span>${c.assigned ? '' : ' <span class="small muted">авто</span>'}` : `<span class="nd muted">—</span>`}</td>
       <td data-l="Уроки">${c.assigned ? `<span class="mini"><span class="pb"><i style="width:${lp}%"></i></span>${lp}%</span>` : '<span class="nd">—</span>'}</td>
       <td data-l="Трекер">${wt ? `<span class="mini"><span class="pb"><i style="width:${wt.p}%"></i></span>${wt.p}%</span>` : '<span class="nd">—</span>'}</td>
- <td data-l="Вход">${lastTxt(c.last)}</td><td>${ovCount(c) ? `<span class="chip m">${ovCount(c)}</span>` : ''}</td></tr>`; }).join('') ||  `<tr><td colspan="10" class="muted">Никого не нашлось. Измените фильтры или поиск.</td></tr>`}
+ <td data-l="Вход">${lastTxt(c.last)}</td><td>${ovCount(c) ? `<span class="chip m">${ovCount(c)}</span>` : ''}</td></tr>`; }).join('') ||  `<tr><td colspan="10" class="muted">${srch ? `Никого с «${esc(CF.q.trim())}» нет ни в листе «Ученики», ни в листах оплат («GetCourse», «Оплатили (GetCourse)», «В записи»). Если в таблице человек есть — проверьте, в каком он листе и нет ли в почте лишних символов, и нажмите «Подтянуть оплаты».` : 'Никого не нашлось. Измените фильтры или поиск.'}</td></tr>`}
     </tbody></table></div>`;
   }
 
@@ -9855,10 +9866,17 @@ const Adm = (() => {
     const list = (f === 'all' ? all : all.filter(r => r.status === RZ_ST[f])).sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
     const chip = st => `<span class="chip ${st === RZ_ST.ok ? 'g' : st === RZ_ST.fix ? 'm' : ''}">${st}</span>`;
     const dt = v => v ? new Date(v).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Moscow' }) : '';
-    return `<div class="head"><div><h1>Розыгрыш</h1><p class="muted" style="margin:0">Работы принимаются вручную. В розыгрыше участвуют и бонусный урок получают только работы со статусом «Принято».</p></div>
+    // согласие на отзыв — из итоговой анкеты «Ваша точка Б» (вопрос «Можно ли использовать ваш отзыв…»), 25.12
+    const cs = {}; fbAll().forEach(x => { if (x.key === 'final' && x.answers && x.answers.reviewOk) cs[String((x.c && x.c.email) || x.email || '').toLowerCase()] = x.answers.reviewOk; });
+    const csChip = e => { const v = cs[e];
+      return !v ? '<span class="chip cs-n" title="Итоговая анкета «Ваша точка Б» ещё не заполнена — согласия нет">отзыв: согласия нет</span>'
+        : /^Нет/.test(v) ? '<span class="chip cs-no" title="Из итоговой анкеты">отзыв использовать нельзя</span>'
+        : /аноним/i.test(v) ? '<span class="chip cs-a" title="Из итоговой анкеты">отзыв можно — анонимно</span>'
+        : '<span class="chip cs-y" title="Из итоговой анкеты">отзыв можно — с именем</span>'; };
+    return `<div class="head"><div><h1>Розыгрыш</h1><p class="muted" style="margin:0">Работы принимаются вручную. В розыгрыше участвуют и бонусный урок получают только работы со статусом «Принято». Рядом с именем — можно ли использовать отзыв (ответ из итоговой анкеты «Ваша точка Б»).</p></div>
     <span class="seg"><button class="${f === 'wait' ? 'on' : ''}" data-a="rzf" data-v="wait">На проверке · ${cnt(RZ_ST.wait)}</button><button class="${f === 'ok' ? 'on' : ''}" data-a="rzf" data-v="ok">Принято · ${cnt(RZ_ST.ok)}</button><button class="${f === 'fix' ? 'on' : ''}" data-a="rzf" data-v="fix">На доработке · ${cnt(RZ_ST.fix)}</button><button class="${f === 'all' ? 'on' : ''}" data-a="rzf" data-v="all">Все · ${all.length}</button></span></div>
-    ${list.length ? list.map((r, i) => `<div class="panel rzc">
-      <div class="rzc-h"><button class="btn lnk" data-a="open" data-id="${esc(r.email)}" style="padding:0;font-size:16px"><b>${esc(r.name)}</b></button>${chip(r.status)}<span class="small muted">${esc(r.protocol)} · ${esc(r.kind)} · файлов: ${r.files} · ${dt(r.at)}</span></div>
+    ${list.length ? list.map((r, i) => `<div class="panel rzc st-${r.status === RZ_ST.ok ? 'ok' : r.status === RZ_ST.fix ? 'fix' : 'wait'}">
+      <div class="rzc-h"><button class="btn lnk" data-a="open" data-id="${esc(r.email)}" style="padding:0;font-size:16px"><b>${esc(r.name)}</b></button>${chip(r.status)}${csChip(r.email)}<span class="small muted">${esc(r.protocol)} · ${esc(r.kind)} · файлов: ${r.files} · ${dt(r.at)}</span></div>
       <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0">${r.folder ? `<a class="btn sm" href="${esc(r.folder)}" target="_blank" rel="noopener">Папка с файлами</a>` : '<span class="small muted">В демо файлы не сохраняются</span>'}${r.video ? `<a class="btn sm" href="${esc(r.video)}" target="_blank" rel="noopener">Видеоотзыв</a>` : '<span class="chip m">нет видео</span>'}</div>
       ${r.review ? `<p class="small" style="white-space:pre-wrap;margin:0 0 10px">${esc(r.review)}</p>` : ''}
       ${r.by ? `<p class="small muted" style="margin:0 0 8px">Проверил(а): ${esc(r.by)}${r.rat ? ' · ' + dt(r.rat) : ''}</p>` : ''}
