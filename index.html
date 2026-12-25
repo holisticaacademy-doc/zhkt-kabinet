@@ -9277,6 +9277,7 @@ const Adm = (() => {
       <span class="seg">${seg('rw','0','Круглосуточно')}${seg('rw','1','Рабочее время ' + (D && D.settings && D.settings.workHours || '09:00-21:00') + ', пн–пт')}</span></div>
     ${!RTG ? '<p class="small muted">Загружаем чаты протоколов…</p>' : ''}
     <div class="rt-ks">${kpi(tot.n, 'ответов за период')}${kpi(tot.n ? rtFmt(tot.med) : '—', 'медиана')}${kpi(tot.n ? rtFmt(tot.avg) : '—', 'среднее')}${kpi(tot.n ? tot.ok + '%' : '—', 'ответов в пределах ' + slaTxt, tot.n && tot.ok < 80)}${kpi(wait.length, 'ждут ответа сейчас' + (late ? ` · ${late} дольше ${slaTxt}` : ''), late)}</div>
+    ${loadPanel()}
     ${chf === 'all' ? asgPanel(from, work) : ''}
     <div class="panel" style="margin-bottom:16px"><h2><span>Ждут ответа сейчас</span></h2>
       ${wait.length ? `<div class="tw"><table class="t"><thead><tr><th>Клиентка</th><th>Где</th><th>Закреплена за</th><th>Ждёт</th><th></th></tr></thead><tbody>${wait.map(w => { const dd = Date.now() - w.s, wd = rtDur(w.s, Date.now(), work);
@@ -9289,6 +9290,33 @@ const Adm = (() => {
     ${slow.length ? `<div class="panel" style="margin-bottom:16px"><h2><span>Самые долгие ответы за период</span></h2><div class="tw"><table class="t"><thead><tr><th>Клиентка</th><th>Где</th><th>Ответил(а)</th><th>Ждала</th></tr></thead><tbody>
       ${slow.map(w => `<tr><td><b>${esc(w.name)}</b></td><td>${esc(w.where)}</td><td>${esc(w.by)}</td><td><span class="chip ${w.d > sla ? 'r' : ''}">${rtFmt(w.d)}</span><span class="sub" style="display:block">${fmtDT(new Date(w.s).toISOString())}</span></td></tr>`).join('')}</tbody></table></div></div>` : ''}
     <p class="small muted">Как считаем: ожидание начинается с первого сообщения клиентки после последнего ответа куратора и заканчивается следующим сообщением куратора в этом же чате. В чатах протоколов вопросом считается сообщение со знаком «?» или ответ на сообщение куратора. «Рабочее время» — считаются только часы ${esc(D && D.settings && D.settings.workHours || '09:00-21:00')} по Москве с понедельника по пятницу, суббота и воскресенье не считаются.</p>`;
+  }
+  // Нагрузка кураторов (25.12): кто сколько ведёт сейчас, у кого сопровождение закончилось по длительности программы и у кого закончится на этой / следующей неделе.
+  // Сопровождение = личный старт клиентки (у «в записи» — свой старт с даты добавления) + дней программы. Считается заново при каждом открытии.
+  function loadPanel(){
+    const PD = (D && D.settings && +D.settings.programDays) || CAL.programDays || 49, now = Date.now();
+    const mon = t => { const d = new Date(dayStart(t)); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return d.getTime(); };
+    const w0 = mon(now), w1 = w0 + 7 * DAY, w2 = w1 + 7 * DAY;   // эта неделя: [w0, w1), следующая: [w1, w2)
+    const tf = AV.ltf || 'all', TF = { all: () => true, ind: c => c.tariff === TARIFF_IND, gen: c => c.tariff !== TARIFF_IND && !c.rec, rec: c => !!c.rec };
+    const list = C.filter(c => !c.paidOnly && c.assigned && TF[tf](c)).map(c => { const s0 = c.start ? new Date(c.start).getTime() : 0, end = s0 ? dayStart(s0) + PD * DAY : 0;
+      return { c, s0, end, st: !s0 ? 'nost' : s0 > now ? 'pre' : end <= now ? 'done' : 'act' }; });
+    const by = {}; list.forEach(x => { const k = x.c.cur || ''; (by[k] = by[k] || []).push(x); });
+    const n = (l, f) => l.filter(f).length, ind = x => x.c.tariff === TARIFF_IND, rec = x => !!x.c.rec;
+    const thisW = x => x.st === 'act' && x.end >= w0 && x.end < w1, nextW = x => x.end >= w1 && x.end < w2 && x.st !== 'done';
+    const cell = (v, sub, cls) => `<td>${v ? `<b>${v}</b>` : '<span class="muted">0</span>'}${sub ? `<span class="sub" style="display:block">${sub}</span>` : ''}</td>`;
+    const row = (name, l, total) => { const a = l.filter(x => x.st === 'act');
+      return `<tr${total ? ' style="background:#f1f8f3"' : ''}><td><b>${esc(name)}</b></td>${cell(l.length)}${cell(a.length, `инд. ${n(a, ind)} · в записи ${n(a, rec)}`)}${cell(n(l, ind), n(l, ind) ? `ведёт сейчас ${n(a, ind)}` : '')}${cell(n(l, rec))}${cell(n(l, x => x.st === 'pre'))}${cell(n(l, x => x.st === 'done'), n(l, x => x.st === 'done' && ind(x)) ? `инд. ${n(l, x => x.st === 'done' && ind(x))}` : '')}${cell(n(l, thisW), n(l, x => thisW(x) && ind(x)) ? `инд. ${n(l, x => thisW(x) && ind(x))}` : '')}${cell(n(l, nextW), n(l, x => nextW(x) && ind(x)) ? `инд. ${n(l, x => nextW(x) && ind(x))}` : '')}</tr>`; };
+    const keys = Object.keys(by).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || by[b].filter(x => x.st === 'act').length - by[a].filter(x => x.st === 'act').length);
+    const seg = (v, t) => `<button class="${tf === v ? 'on' : ''}" data-a="ltf" data-v="${v}">${t}</button>`;
+    const d = t => new Date(t).toLocaleDateString('ru-RU', { day:'numeric', month:'short', timeZone:'Europe/Moscow' });
+    const soon = list.filter(x => thisW(x) || nextW(x)).sort((a, b) => a.end - b.end);
+    return `<div class="panel" style="margin-bottom:16px"><h2><span>Нагрузка кураторов: кто в ведении</span><span class="small muted">обновляется при каждом открытии · программа ${PD} дней</span></h2>
+      <div class="tools" style="margin:0 0 10px"><span class="seg">${seg('all','Все тарифы')}${seg('ind','Индивидуальный')}${seg('gen','Общий (поток)')}${seg('rec','В записи')}</span></div>
+      ${list.length ? `<div class="tw"><table class="t"><thead><tr><th>Куратор</th><th>Закреплено</th><th>Ведёт сейчас</th><th>Индивидуальный</th><th>В записи</th><th>Ещё не стартовали</th><th>Сопровождение закончено</th><th>Заканчивается на этой неделе<span class="sub" style="display:block">до ${d(w1 - DAY)}</span></th><th>На следующей неделе<span class="sub" style="display:block">${d(w1)} – ${d(w2 - DAY)}</span></th></tr></thead><tbody>
+      ${keys.map(k => row(k ? curName(k) : 'Без куратора', by[k])).join('')}${keys.length > 1 ? row('Все', list, 1) : ''}</tbody></table></div>` : '<p style="margin:0">Клиенток с назначенным протоколом пока нет.</p>'}
+      ${soon.length ? `<details style="margin-top:12px"><summary class="small"><b>Кто заканчивает на этой и следующей неделе — ${soon.length}</b></summary><div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th>Клиентка</th><th>Куратор</th><th>Тариф</th><th>Старт</th><th>Конец сопровождения</th></tr></thead><tbody>
+        ${soon.map(x => `<tr data-a="open" data-id="${esc(x.c.email)}" style="cursor:pointer"><td><b>${esc(x.c.name)}</b><span class="sub">${esc(x.c.email)}</span></td><td>${x.c.cur ? esc(curName(x.c.cur)) : '<span class="muted">—</span>'}</td><td>${x.c.rec ? '<span class="chip rec">в записи</span> ' : ''}${ind(x) ? '<span class="chip m">инд.</span>' : x.c.rec ? '' : '<span class="chip g">общий</span>'}</td><td>${d(x.s0)}</td><td><b>${d(x.end - DAY)}</b>${thisW(x) ? ' <span class="chip">эта неделя</span>' : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      <p class="small muted" style="margin:10px 0 0">Считаем клиенток с назначенным протоколом. Сопровождение идёт ${PD} дней от личного старта: у потока — от старта потока, у «в записи» — от даты добавления на платформу (или «Своего старта» в карточке). «Закончено» — последний день программы уже прошёл.</p></div>`;
   }
   // назначение протокола: от сдачи анкеты до первого подтверждения; кто подтвердил — колонка «Куратор» в листе «Ученики»
   function asgPanel(from, work){
@@ -10110,6 +10138,7 @@ const Adm = (() => {
     if (a === 'ctab') { AV.tab = b.dataset.k; return render(true); }
     if (a === 'prev') { AV.lastPrev = b.dataset.id; return openDr(preview(b.dataset.id)); }
     if (a === 'cmf') { AV.cf = b.dataset.v; return render(true); }
+    if (a === 'ltf') { AV.ltf = b.dataset.v; return render(true); }
     if (a === 'ctf') { AV.ctf = b.dataset.v; return render(true); }
     if (a === 'digOpen') { AV.dig = !AV.dig; AV.dgText = undefined; return render(true); }
     if (a === 'digReset') { AV.dgText = undefined; return render(true); }
