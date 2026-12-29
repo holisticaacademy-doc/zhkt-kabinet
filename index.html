@@ -2003,6 +2003,9 @@ body.chfull-on{overflow:hidden}
 .chip.cs-no{background:#9e007e;border-color:#9e007e;color:#fff;font-weight:600}
 .chip.cs-n{background:transparent;border-color:var(--line);color:var(--grey)}
 
+/* Вывод ИИ в карточке клиентки (29.12) */
+.panel.cai{border-left:5px solid #9e007e;background:#fdf7fb}.cai-t h4{margin:14px 0 4px;color:#173f35}.cai-t h4:first-child{margin-top:0}.cai-t p,.cai-t li{margin:4px 0}
+
 /* ── дополнения платформы ── */
 [hidden]{display:none!important}
 .side .role b{display:block;font-size:13px;margin-bottom:2px}
@@ -5906,6 +5909,10 @@ const Demo = (() => {
       text=String(text||'').trim(); if(!text&&!m.photo) throw new Error('Сообщение не может быть пустым'); m.text=text; m.ed=true; gcBump(type); return gcOut(a,type,null,x); },
     raffleReview({token,email,status,comment}){ const a=adminAuth(token), r=(load().raffle||{})[email]; if(!r) throw new Error('Работа не найдена'); const cm=String(comment||'').trim();
       if(status==='fix'&&!cm) throw new Error('Напишите, что нужно доработать — ученица увидит комментарий'); Object.assign(r,{status:status==='ok'?RZ_ST.ok:status==='fix'?RZ_ST.fix:RZ_ST.wait,comment:cm,by:a['Имя']||a['Email'],rat:now()}); log(email,'raffle_review',r.status); return {}; },
+    cardAiGet({token,email}){ adminAuth(token); return { item:(load().cardAi||{})[String(email).toLowerCase()]||null }; },
+    cardAiRun({token,email,text}){ const a=adminAuth(token), db=load(); if(String(text||'').length<200) throw new Error('В карточке слишком мало данных для вывода');
+      const it={ email:String(email).toLowerCase(), at:now(), by:a['Имя']||a['Email'], model:'демо', text:'## Кратко\nДемо-вывод: на сервере здесь будет ответ ИИ по выгрузке карточки ('+String(text).length+' знаков).\n## Что сделать куратору\n- Уточнить самочувствие после последней недели\n- Напомнить про трекер' };
+      db.cardAi=db.cardAi||{}; db.cardAi[it.email]=it; log(email,'card_ai','вывод ИИ — '+it.by); return { item:it }; },
     reviewAccept({token,email,ok}){ const a=adminAuth(token), f=(load().feedback||[]).find(x=>x.email===String(email).toLowerCase()&&x.key==='final'); if(!f) throw new Error('Итоговая анкета не найдена');
       Object.assign(f,{rv:ok?RV_OK:RV_NO,rvBy:ok?(a['Имя']||a['Email']):'',rvAt:ok?now():''}); log(email,'review_accept',ok?RV_OK:'снято — гайд закрыт'); return {}; },
     setHold({token,email,hold}){ const me=adminAuth(token); if(!/^(админ|admin|администратор)$/i.test(String(me['Роль']||'').trim())) throw new Error('Раздел доступен только администратору'); const st=find(email); if(!st) throw new Error('Ученица не найдена');
@@ -8648,7 +8655,7 @@ let draftT = null;
 function saveDraftSoon(){ clearTimeout(draftT); draftT = setTimeout(saveDraft, 400); }
 
 // ═══ АДМИНКА ════════════════════════════════════════════════════
-const EVN = { login:'Вход в кабинет', password_set:'Задан пароль', password_reset:'Сброшен пароль', added_from_getcourse:'Карточка создана из выгрузки GetCourse',
+const EVN = { card_ai:'Вывод ИИ по карточке', login:'Вход в кабинет', password_set:'Задан пароль', password_reset:'Сброшен пароль', added_from_getcourse:'Карточка создана из выгрузки GetCourse',
   quiz_submit:'Анкета отправлена', form:'Прикреплён опросник', tests:'Прикреплены анализы', msg_edit:'Куратор изменил сообщение', msg_read:'Отмечено прочитанным без ответа', getcourse_group:'Добавлена в группу GetCourse', msg_delete:'Удалено сообщение', form_del:'Удалён файл опросника или анализов', support:'Открыла техподдержку', photo:'Загружено фото языка', confirmed:'Назначен протокол', protocol_changed:'Протокол изменён', extra_protocol:'Доп. протоколы', excl:'Список «не ем»', protocol_switch:'Переключила протокол',
   quiz_reset:'Анкета открыта заново', progress_reset:'Прогресс сброшен', open:'Открыт урок', done:'Отмечено выполненным',
   video:'Открыто видео урока', download:'Открыт конспект', menu:'Открыт конструктор меню', webinar:'Перешла на вводный вебинар', feedback:'Заполнена оценка обучения', menu_day:'Сохранён день в конструкторе меню', menu_day_del:'Удалён день из конструктора меню', check:'Замер самочувствия',
@@ -9146,6 +9153,67 @@ const Adm = (() => {
   }
 
   // ── карточка клиента ──
+  // ── CARD_AI_29_12: выгрузка карточки одним файлом и разовый вывод ИИ по карточке ──
+  let EXP = false;
+  const CAI = {};   // email → { item, busy, err, loaded }
+  function caiLoad(c){ const x = CAI[c.email] = CAI[c.email] || {}; if (x.loaded || x.loading) return; x.loading = true;
+    api('cardAiGet', { token:S.token, email:c.email }).then(r => { x.item = r.item || null; }).catch(() => {}).then(() => { x.loaded = true; x.loading = false; if (AV.s === 'client' && AV.id === c.email) render(true); }); }
+  function aiCardPanel(c){ caiLoad(c); const x = CAI[c.email] || {}, it = x.item;
+    if (!it && !x.busy && !x.err) return '';
+    return `<div class="panel cai" style="margin-top:16px"><h2><span>Вывод ИИ о состоянии</span>${it ? `<span class="small muted">${esc(fmtDT(it.at))} · запустил(а) ${esc(it.by || '—')}${it.model ? ' · ' + esc(it.model) : ''}</span>` : ''}</h2>
+      ${x.busy ? '<p class="small muted" style="margin:0 0 8px">ИИ читает карточку — обычно это 20–60 секунд. Можно пока работать в других разделах.</p>' : ''}
+      ${x.err ? `<div class="alert" style="margin:0 0 8px"><div>${esc(x.err)}</div></div>` : ''}
+      ${it ? `<div class="cai-t">${mdLite(it.text)}</div><p class="small muted" style="margin:10px 0 0">Вывод сделан по данным карточки на момент запуска, без имени, почты и телефона. Это подсказка куратору, а не медицинское заключение — проверяйте по анкете и переписке.</p>` : ''}</div>`; }
+  // разворачиваем карточку целиком (все блоки открыты, вся история) и чистим от кнопок и полей ввода
+  async function cardDom(c){
+    if (!Array.isArray(GCO[c.email])) { try { const r = await api('gchatOf', { token:S.token, email:c.email }); GCO[c.email] = r.list || []; } catch (e) {} }
+    const keepS = AV.s, keepId = AV.id, keepFull = AV.chFull; AV.chFull = null;
+    EXP = true; let html = ''; try { AV.s = 'client'; AV.id = c.email; html = client(); } finally { EXP = false; AV.s = keepS; AV.id = keepId; AV.chFull = keepFull; }
+    const box = document.createElement('div'); box.className = 'cexp'; box.innerHTML = html;
+    box.querySelectorAll('script,.chfull-bd,input[type=file],[data-noexp]').forEach(n => n.remove());
+    // служебные блоки админки (свой старт, заморозка, досрочное открытие) и переключатели фильтров в выгрузку не идут
+    box.querySelectorAll('.panel').forEach(n => { const h = n.querySelector('h2'); if (h && /^(Сроки обучения и доступ|Открыть раньше срока)/.test(h.textContent.trim())) n.remove(); });
+    box.querySelectorAll('.seg, .tools').forEach(n => n.remove());
+    box.querySelectorAll('select').forEach(n => { const o = n.options[n.selectedIndex]; const sp = document.createElement('b'); sp.textContent = o ? o.textContent : ''; n.replaceWith(sp); });
+    box.querySelectorAll('textarea').forEach(n => { const v = (n.value || n.textContent || '').trim(); if (!v) return n.remove(); const d = document.createElement('div'); d.className = 'cexp-note'; d.textContent = v; n.replaceWith(d); });
+    box.querySelectorAll('input').forEach(n => { if (n.type === 'checkbox' || n.type === 'radio') { const sp = document.createElement('span'); sp.textContent = n.checked ? '☑ ' : '☐ '; n.replaceWith(sp); } else if (n.value) { const sp = document.createElement('b'); sp.textContent = n.value; n.replaceWith(sp); } else n.remove(); });
+    box.querySelectorAll('button').forEach(n => { if (/^изменить$/i.test(n.textContent.trim())) return n.remove(); if (n.classList.contains('mkt') && n.classList.contains('on')) { const sp = document.createElement('span'); sp.className = 'chip m'; sp.textContent = n.textContent; n.replaceWith(sp); }
+      else if (n.closest('.tabs') || n.classList.contains('btn') || n.classList.contains('mkt')) { const t = n.textContent.trim(); if (n.classList.contains('lnk') && t && !/^(Открыть|Убрать|Вернуть|Ответить|Изменить|Удалить|Показать|Свернуть)/.test(t) && n.closest('h1,h2,h3,b,.cmt-h')) { const sp = document.createElement('span'); sp.textContent = t; n.replaceWith(sp); } else n.remove(); }
+      else { const sp = document.createElement('span'); sp.innerHTML = n.innerHTML; n.replaceWith(sp); } });
+    box.querySelectorAll('details').forEach(n => n.setAttribute('open', ''));
+    box.querySelectorAll('[data-a]').forEach(n => n.removeAttribute('data-a'));
+    return box;
+  }
+  async function cardExport(c){
+    toast('Собираем карточку…');
+    const box = await cardDom(c), day = new Date().toISOString().slice(0, 10);
+    const css = [...document.querySelectorAll('style')].filter(x => x.id !== 'css-u').map(x => x.textContent).join('\n');
+    const doc = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Карточка — ${esc(c.name)} — ${day}</title>
+<style>${css}</style><style>body{background:#fff;margin:0;padding:24px;overflow:auto!important}.cexp{max-width:1100px;margin:0 auto}.cexp-top{border-bottom:2px solid #173f35;margin-bottom:16px;padding-bottom:10px}.cexp-top h1{margin:0;color:#173f35}
+.cexp .chwrap,.cexp .chat,.cexp .hist,.cexp .mat,.cexp .tw{max-height:none!important;overflow:visible!important;height:auto!important}.cexp details>summary .arr{display:none}.cexp .fold-in{display:block!important}
+.cexp-note{white-space:pre-wrap;background:#fbf1e4;border-radius:10px;padding:10px 12px;margin-top:10px}.cexp .grid{display:grid}.cexp .bub{break-inside:avoid}
+@media print{body{padding:0}.panel{break-inside:auto}.cexp .panel{box-shadow:none}}</style></head><body><div id="A"><div class="cexp"><div class="cexp-top"><h1>Карточка клиентки: ${esc(c.name)}</h1><p class="muted" style="margin:4px 0 0">${esc(c.email)} · выгружено ${esc(fmtDT(new Date().toISOString()))} · ${esc(S.user.name || S.user.email)}. Для PDF: Ctrl+P → «Сохранить как PDF».</p></div>${box.innerHTML}</div></div></body></html>`;
+    const url = URL.createObjectURL(new Blob([doc], { type:'text/html;charset=utf-8' }));
+    saveAs(url, `Карточка — ${c.name.replace(/[\\/:*?"<>|]+/g, ' ').trim()} — ${day}.html`); setTimeout(() => URL.revokeObjectURL(url), 8000);
+  }
+  // текст карточки для ИИ: без имени, почты и телефонов
+  async function cardText(c){
+    const box = await cardDom(c); box.querySelectorAll('.cai,.av').forEach(n => n.remove());
+    box.style.cssText = 'position:absolute;left:-99999px;top:0;width:1000px'; document.body.appendChild(box);
+    let t = box.innerText; box.remove();
+    const names = [c.name].concat(String(c.name).split(/\s+/)).concat([((c.quiz || {}).personal || {}).name, (c.profile || {}).name]).filter(x => x && String(x).length >= 3).sort((a, b) => String(b).length - String(a).length);
+    names.forEach(n => { t = t.split(String(n)).join('Клиентка'); });
+    t = t.split(c.email).join('[почта]').replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[почта]').replace(/\+?\d[\d\s\-()]{8,}\d/g, '[телефон]');
+    return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 90000);
+  }
+  async function cardAiRun(c){
+    const x = CAI[c.email] = CAI[c.email] || {}; if (x.busy) return;
+    if (x.item && !confirm('Вывод ИИ уже есть (' + fmtDT(x.item.at) + '). Запустить заново по текущей карточке?')) return;
+    x.busy = true; x.err = ''; render(true);
+    try { const text = await cardText(c); const r = await api('cardAiRun', { token:S.token, email:c.email, text }); x.item = r.item; x.loaded = true; toast('Вывод ИИ готов'); }
+    catch (e) { x.err = e.message; }
+    x.busy = false; if (AV.s === 'client' && AV.id === c.email) render(true);
+  }
   function client(){
     const c = C.find(x => x.email === AV.id);
     if (!c) return `<button class="btn lnk" data-a="nav" data-s="clients">← Все клиенты</button><div class="panel"><p>Клиент не найден.</p></div>`;
@@ -9160,7 +9228,8 @@ const Adm = (() => {
       ${!c.filled && !c.paidOnly ? `<button class="btn ghost sm" data-a="asStudentQ" title="Что ${W(c) === WM ? 'он видит' : 'она видит'} сейчас: анкета${c.draft ? ' — с ответами из черновика, на шаге, где ' + (W(c) === WM ? 'он' : 'она') + ' остановил' + W(c).l : ''}">Кабинет ${W(c) === WM ? 'его' : 'её'} глазами</button>` : ''}${c.assigned ? `<button class="btn ghost sm" data-a="asStudent">Кабинет ${W(c) === WM ? 'его' : 'её'} глазами</button>` : c.filled ? `<button class="btn ghost sm" disabled title="Пока протокол не назначен, ${W(c) === WM ? 'клиент видит' : 'клиентка видит'} только экран «Анкета на проверке»: фото языка, файлы и чат с куратором (на индивидуальном тарифе). Уроки и меню откроются после назначения протокола.">Кабинет ${W(c) === WM ? 'его' : 'её'} глазами — после назначения</button>` : ''}
       ${isAdmRole() ? `<button class="btn ghost sm" data-a="resetAll" ${c.filled ? '' : 'disabled'}>Открыть анкету для правки</button>` : ''}
       <button class="btn ghost sm" data-a="resetProg" ${c.assigned ? '' : 'disabled'}>Сбросить прогресс</button>
-      <button class="btn ghost sm" data-a="resetPw" ${c.hasPw ? '' : 'disabled'}>Сбросить пароль</button></div></div>${c.paidOnly ? '' : marksPanel(c) + holdPanel(c) + earlyPanel(c)}`;
+      <button class="btn ghost sm" data-a="resetPw" ${c.hasPw ? '' : 'disabled'}>Сбросить пароль</button>
+      ${c.paidOnly ? '' : `<button class="btn sm" data-a="cardExp" title="Скачать всю карточку одним файлом: анкеты, отметки и заметки, чаты, комментарии, история и вывод ИИ">Выгрузить карточку</button><button class="btn sm mag" data-a="cardAi" title="Разовый вывод ИИ о состоянии клиентки по всей карточке">${CAI[c.email] && CAI[c.email].busy ? 'ИИ думает…' : 'Вывод ИИ о состоянии'}</button>`}</div></div>${c.paidOnly ? '' : aiCardPanel(c)}${c.paidOnly ? '' : marksPanel(c) + holdPanel(c) + earlyPanel(c)}`;
     if (!c.filled && c.lost) return head + `<div class="alert"><div><b>Анкета отправлена, но ответы не читаются.</b> В листе «Ученики» статус «${esc(c.status)}»${c.filledAt ? `, дата анкеты ${esc(fmtDT(c.filledAt))}` : ''}, а в листе «Анкеты» строки с этим e-mail нет или колонка JSON пустая/повреждена. Откройте лист «Анкеты» и найдите ${esc(c.email)}. Подробная проверка всех учеников — функция <b>checkQuizzes</b> в Apps Script. Текст анкеты сохранился в таблице ИИ-проверки.</div></div>${chatPanel(c)}`;
     if (!c.filled) return head + `<div class="panel"><h2><span>Анкета не заполнена</span></h2><p>${c.paidOnly ? `${W(c).N} ещё не заходил${W(c).l === 'ла' ? 'а' : ''} в кабинет. E-mail есть в выгрузке оплативших из GetCourse — карточка появится в листе «Ученики» при первом входе.` : stageOf(c) === 0 ? `${W(c).N} ещё не заходил${W(c).l === 'ла' ? 'а' : ''} в кабинет.` : `${W(c).N} вош${W(c).l === 'ла' ? 'ла' : 'ёл'} в кабинет${c.first ? ' ' + fmtDT(c.first) : ''}, но анкету ещё не отправил${W(c).l === 'ла' ? 'а' : ''}.`}</p>
       <p class="small muted" style="margin:0">Пароль ${c.hasPw ? 'задан' : 'ещё не задан'}. Доступ: ${accessTxt(c)}.</p>${c.paidOnly ? '' : draftInfo(c)}</div>${c.paidOnly ? '' : myAllPanel(c) + chatPanel(c) + clientComments(c) + `<div style="margin-top:16px">${histBlock(c)}</div>`}`;
@@ -9594,7 +9663,7 @@ const Adm = (() => {
   }
   // Схлопывающийся блок карточки; открытые блоки запоминаются, пока открыта карточка
   function fold(key, title, sub, inner){
-    const open = AV.open && AV.open[key];
+    const open = EXP || (AV.open && AV.open[key]);
     return `<div class="panel" style="margin-top:16px"><details class="fold" data-k="${key}" ${open ? 'open' : ''}><summary><h2><span>${title}</span></h2>${sub ? `<span class="small muted">${sub}</span>` : ''}<i class="arr" aria-hidden="true"></i></summary><div class="fold-in">${inner}</div></details></div>`;
   }
   function answersPanel(c){
@@ -10011,7 +10080,7 @@ const Adm = (() => {
     </tbody></table></div>`);
   }
   function histBlock(c){
-    const all = c.events.slice().reverse().slice(0, 60);
+    const all = c.events.slice().reverse().slice(0, EXP ? 100000 : 60);
     return `<div class="panel"><h2><span>История</span></h2><div class="hist">${all.map(x => `<div><span>${fmtDT(x['Дата'])}</span><span>${esc(EVN[x['Событие']] || x['Событие'])}${x['Объект'] ? ': ' + esc(x['Объект']) : ''}</span></div>`).join('') || '<p class="small muted">Событий пока нет.</p>'}</div></div>`;
   }
 
@@ -10257,6 +10326,8 @@ const Adm = (() => {
       return act(() => api('resetQuiz', { token:S.token, email:c.email }), 'Анкета открыта заново'); }
     if (a === 'resetProg') { if (!confirm(`Сбросить прогресс ${c.name}? Анкета и протокол сохранятся.`)) return;
       return act(() => api('resetProgress', { token:S.token, email:c.email }), 'Прогресс сброшен'); }
+    if (a === 'cardExp' && c) return cardExport(c).catch(e => toast(e.message));
+    if (a === 'cardAi' && c) return cardAiRun(c);
     if (a === 'resetPw') { if (!confirm(`Сбросить пароль для ${c.name}? При следующем входе она придумает новый.`)) return;
       return act(() => api('resetPassword', { token:S.token, email:c.email }), 'Пароль сброшен'); }
   }
